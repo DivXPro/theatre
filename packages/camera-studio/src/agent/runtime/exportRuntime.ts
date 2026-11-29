@@ -54,6 +54,7 @@ export type StillExportRequest = StillExportArgs & {
 
 export type SceneExportController = {
   isExporting(): boolean
+  assertCanStart(): void
   getActiveCameraKey(): string | null
   hasCamera(cameraKey: string): boolean
   startVideo(
@@ -61,6 +62,7 @@ export type SceneExportController = {
   ): Promise<VideoExportResult | undefined>
   captureStill(request?: StillExportRequest): Promise<StillExportResult>
   notifySceneReady(): void
+  cancel(): void
   dispose(): void
 }
 
@@ -81,9 +83,10 @@ export function getSceneExportController(): SceneExportController | undefined {
 
 export type SceneExportDeps = {
   sheet: ISheet
+  isReadOnly?: () => boolean
   getActiveCameraKey(): string | null
   hasCamera(cameraKey: string): boolean
-  setActiveCamera(cameraKey: string): void
+  setActiveCamera(cameraKey: string | null): void
   isExporting(): boolean
   getShotView(): boolean
   setShotView(on: boolean): void
@@ -98,6 +101,7 @@ type Pending = {
   kind: PendingKind
   request: ShotExportRequest | StillExportRequest
   cameraKey: string
+  prevCameraKey: string | null
   prevShotView: boolean
   resolve: (result: StillExportResult | VideoExportResult | undefined) => void
   reject: (error: unknown) => void
@@ -105,9 +109,7 @@ type Pending = {
 
 type Active = {
   handle: PrevisExportHandle<StillExportResult | VideoExportResult>
-  prevShotView: boolean
-  request: ShotExportRequest | StillExportRequest
-  reject: (error: unknown) => void
+  preview: Pending
 }
 
 function resolveVideoRange(
@@ -148,6 +150,26 @@ export function createSceneExportController(
   let disposed = false
   let pending: Pending | undefined
   let active: Active | undefined
+
+  function isReadOnly() {
+    return deps.isReadOnly?.() || getExportRenderContext()?.isolated === true
+  }
+
+  function isExporting() {
+    return deps.isExporting() || pending !== undefined || active !== undefined
+  }
+
+  function assertCanStart() {
+    if (disposed) {
+      throw new AgentApiError('API_DISPOSED', '场景已卸载,无法导出')
+    }
+    if (isReadOnly()) {
+      throw new AgentApiError('FORBIDDEN', '当前场景不允许交互式导出')
+    }
+    if (isExporting()) {
+      throw new AgentApiError('INVALID_STATE', '已有导出任务进行中')
+    }
+  }
 
   function resolveCamera(cameraKey: string) {
     const context = getExportRenderContext()
@@ -220,26 +242,22 @@ export function createSceneExportController(
     p: Pending,
     request: ShotExportRequest | StillExportRequest,
   ): void {
-    active = {
-      handle,
-      prevShotView: p.prevShotView,
-      request,
-      reject: p.reject,
-    }
+    active = {handle, preview: p}
     deps.setActiveHandle(handle)
     deps.setExporting(true)
 
     const settle = () => {
-      if (active?.handle !== handle) return
+      if (active?.handle !== handle) return false
       active = undefined
       deps.setActiveHandle(null)
       deps.setExporting(false)
       deps.setShotView(p.prevShotView)
       deps.lockExportCamera(null)
+      return true
     }
     handle.done.then(
       (result) => {
-        settle()
+        if (!settle()) return
         p.resolve(
           p.kind === 'video' && (request as ShotExportRequest).sink
             ? undefined
@@ -247,7 +265,7 @@ export function createSceneExportController(
         )
       },
       (error) => {
-        settle()
+        if (!settle()) return
         const normalized = normalizeExportError(error)
         if (
           normalized.code === 'JOB_CANCELLED' &&
@@ -264,17 +282,49 @@ export function createSceneExportController(
     )
   }
 
+  function stopPreview(error: AgentApiError, restoreCamera: boolean): void {
+    const preview = pending ?? active?.preview
+    const handle = active?.handle
+    pending?.request.signal?.removeEventListener('abort', cancel)
+    pending = undefined
+    active = undefined
+    if (!preview) return
+
+    if (handle) {
+      handle.abort()
+      handle.restoreNow()
+      deps.setActiveHandle(null)
+      deps.setExporting(false)
+      deps.lockExportCamera(null)
+    }
+    deps.setShotView(preview.prevShotView)
+    const {prevCameraKey, cameraKey} = preview
+    const currentKey = deps.getActiveCameraKey()
+    if (
+      restoreCamera &&
+      prevCameraKey !== cameraKey &&
+      (currentKey === cameraKey || currentKey === prevCameraKey) &&
+      (prevCameraKey === null || deps.hasCamera(prevCameraKey))
+    ) {
+      deps.setActiveCamera(prevCameraKey)
+    }
+    preview.reject(error)
+  }
+
+  function cancel(): void {
+    stopPreview(new AgentApiError('JOB_CANCELLED', '预览导出已取消'), true)
+  }
+
   function begin(
     kind: PendingKind,
     request: ShotExportRequest | StillExportRequest,
   ): Promise<StillExportResult | VideoExportResult | undefined> {
-    if (disposed) {
-      throw new AgentApiError('API_DISPOSED', '场景已卸载,无法导出')
+    assertCanStart()
+    if (request.signal?.aborted) {
+      throw new AgentApiError('JOB_CANCELLED', '预览导出已取消')
     }
-    if (pending || active || deps.isExporting()) {
-      throw new AgentApiError('INVALID_STATE', '已有导出任务进行中')
-    }
-    const cameraKey = request.cameraKey ?? deps.getActiveCameraKey()
+    const prevCameraKey = deps.getActiveCameraKey()
+    const cameraKey = request.cameraKey ?? prevCameraKey
     if (!cameraKey) {
       throw new AgentApiError(
         'INVALID_STATE',
@@ -295,26 +345,28 @@ export function createSceneExportController(
           kind,
           request: {...request, cameraKey},
           cameraKey,
+          prevCameraKey,
           prevShotView,
           resolve,
           reject,
         }
-        const switchCamera = cameraKey !== deps.getActiveCameraKey()
-        const switchView = !deps.getShotView()
+        const switchCamera = cameraKey !== prevCameraKey
+        const switchView = !prevShotView
         if (!switchCamera && !switchView) {
           startPending(p)
           return
         }
         pending = p
+        request.signal?.addEventListener('abort', cancel, {once: true})
         if (switchCamera) deps.setActiveCamera(cameraKey)
-        if (switchView) deps.setShotView(true)
+        if (switchView && pending === p) deps.setShotView(true)
       },
     )
   }
 
   return {
-    isExporting: () =>
-      deps.isExporting() || pending !== undefined || active !== undefined,
+    isExporting,
+    assertCanStart,
     getActiveCameraKey: () => deps.getActiveCameraKey(),
     hasCamera: (key) => deps.hasCamera(key),
     startVideo(request = {}) {
@@ -324,34 +376,24 @@ export function createSceneExportController(
       return begin('still', request) as Promise<StillExportResult>
     },
     notifySceneReady() {
-      if (!pending) return
       const p = pending
+      if (!p) return
+      if (isReadOnly()) {
+        cancel()
+        return
+      }
+      p.request.signal?.removeEventListener('abort', cancel)
       pending = undefined
       startPending(p)
     },
+    cancel,
     dispose() {
       if (disposed) return
       disposed = true
-      const p = pending
-      pending = undefined
-      const a = active
-      active = undefined
-
-      if (a) {
-        a.handle.abort()
-        // 同步恢复临时材质/灯光/背景/相机/播放头,再恢复视图
-        a.handle.restoreNow()
-        deps.setActiveHandle(null)
-        deps.setExporting(false)
-        deps.lockExportCamera(null)
-      }
-      const prevShotView = p?.prevShotView ?? a?.prevShotView
-      if (prevShotView !== undefined && deps.getShotView() !== prevShotView) {
-        deps.setShotView(prevShotView)
-      }
-      const error = new AgentApiError('API_DISPOSED', '场景已卸载,导出终止')
-      p?.reject(error)
-      a?.reject(error)
+      stopPreview(
+        new AgentApiError('API_DISPOSED', '场景已卸载,导出终止'),
+        false,
+      )
     },
   }
 }

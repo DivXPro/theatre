@@ -8,6 +8,7 @@ import type {BasicNumberInputNudgeFn} from '@dreamerbird/studio/uiComponents/for
 import BasicNumberInput from '@dreamerbird/studio/uiComponents/form/BasicNumberInput'
 import type {CommitOrDiscardOrRecapture} from '@dreamerbird/studio/StudioStore/StudioStore'
 import {propNameTextCSS} from '@dreamerbird/studio/propEditors/utils/propNameTextCSS'
+import {useProjectUserEditingCancel} from '@dreamerbird/studio/projectUserEditing'
 
 const greaterThanZero = (v: number) => isFinite(v) && v > 0
 
@@ -31,7 +32,8 @@ const LengthEditorPopover: React.FC<{
    * Called when user hits enter/escape
    */
   onRequestClose: (reason: string) => void
-}> = ({layoutP}) => {
+  canEdit: () => boolean
+}> = ({layoutP, canEdit}) => {
   const sheet = useVal(layoutP.sheet)
 
   const fns = useMemo(() => {
@@ -39,6 +41,7 @@ const LengthEditorPopover: React.FC<{
 
     return {
       temporarilySetValue(newLength: number): void {
+        if (!canEdit()) return
         if (tempTransaction) {
           tempTransaction.discard()
           tempTransaction = undefined
@@ -57,6 +60,7 @@ const LengthEditorPopover: React.FC<{
         }
       },
       permanentlySetValue(newLength: number): void {
+        if (!canEdit()) return
         if (tempTransaction) {
           tempTransaction.discard()
           tempTransaction = undefined
@@ -69,7 +73,11 @@ const LengthEditorPopover: React.FC<{
         })
       },
     }
-  }, [layoutP, sheet])
+  }, [sheet, canEdit])
+  useProjectUserEditingCancel(
+    sheet.address.projectId,
+    fns.discardTemporaryValue,
+  )
 
   const inputRef = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => {
@@ -84,6 +92,7 @@ const LengthEditorPopover: React.FC<{
       <Container>
         <Label>Sequence length</Label>
         <BasicNumberInput
+          projectId={sheet.address.projectId}
           value={sequenceLength}
           {...fns}
           isValid={greaterThanZero}

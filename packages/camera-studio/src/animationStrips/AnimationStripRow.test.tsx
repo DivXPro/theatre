@@ -17,6 +17,7 @@ import type {Pointer} from '@dreamerbird/dataverse'
 import {usePrism} from '@dreamerbird/react'
 import getStudio from '@dreamerbird/studio/getStudio'
 import {I18nProvider, setLanguage, translate} from '@dreamerbird/studio/i18n'
+import {setProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 import type {SequenceEditorPanelLayout} from '@dreamerbird/studio/panels/SequenceEditorPanel/layout/layout'
 import {calculateSequenceEditorTree} from '@dreamerbird/studio/panels/SequenceEditorPanel/layout/tree'
 import {
@@ -805,8 +806,37 @@ test('selects a strip, edits its duration, and shows a guide only while snapped'
       startMs: 3000,
       sourceOutMs: 750,
     })
+
+    await act(async () => mouse(walk, 'mousedown', 350))
+    await act(async () => mouse(document, 'mousemove', 48, -30))
+    expect(container.querySelector('[data-snap-guide]')).toBeTruthy()
+    await act(async () => {
+      setProjectReadOnly(project.address.projectId, true)
+      mouse(document, 'mouseup', 48)
+      getCoreTicker().tick()
+    })
+    expect(container.querySelector('[data-snap-guide]')).toBeNull()
+    expect(
+      JSON.parse(val(actor.props.animationTracks)).tracks[0].strips[0].startMs,
+    ).toBe(3000)
+
+    const wave = container.querySelector<HTMLElement>('[aria-label^="wave"]')!
+    await act(async () => wave.click())
+    expect(wave.getAttribute('aria-pressed')).toBe('true')
+    const waveProperties = container.querySelector<HTMLFormElement>(
+      'form[data-camera-strip-properties]',
+    )!
+    expect(waveProperties.querySelector('fieldset')!.disabled).toBe(true)
+    await act(async () => {
+      wave.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Delete', bubbles: true}),
+      )
+      getCoreTicker().tick()
+    })
+    expect(container.querySelector('[aria-label^="wave"]')).toBe(wave)
   } finally {
     await act(async () => root.unmount())
+    setProjectReadOnly(project.address.projectId, false)
     container.remove()
     portal.remove()
     stop()

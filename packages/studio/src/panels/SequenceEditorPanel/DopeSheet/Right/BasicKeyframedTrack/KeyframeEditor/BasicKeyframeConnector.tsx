@@ -23,6 +23,7 @@ import {selectedKeyframeConnections} from '@dreamerbird/studio/panels/SequenceEd
 import styled from 'styled-components'
 import type {BasicKeyframe} from '@dreamerbird/core'
 import {__private} from '@dreamerbird/core'
+import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 
 const {keyframeUtils} = __private
 
@@ -65,7 +66,14 @@ const BasicKeyframeConnector: React.FC<IBasicKeyframeConnectorProps> = (
         },
       }
     },
-    () => <SingleCurveEditorPopover {...props} closePopover={closePopover} />,
+    (canEdit) => (
+      <SingleCurveEditorPopover
+        {...props}
+        closePopover={closePopover}
+        canEdit={canEdit}
+      />
+    ),
+    props.leaf.sheetObject.address.projectId,
   )
 
   const [contextMenu] = useConnectorContextMenu(props, node, cur, next)
@@ -110,7 +118,10 @@ const BasicKeyframeConnector: React.FC<IBasicKeyframeConnectorProps> = (
 export default BasicKeyframeConnector
 
 const SingleCurveEditorPopover: React.FC<
-  IBasicKeyframeConnectorProps & {closePopover: (reason: string) => void}
+  IBasicKeyframeConnectorProps & {
+    closePopover: (reason: string) => void
+    canEdit: () => boolean
+  }
 > = React.forwardRef((props, ref) => {
   const {
     index,
@@ -152,6 +163,7 @@ const SingleCurveEditorPopover: React.FC<
         curveConnection={curveConnection}
         additionalConnections={selectedConnections}
         onRequestClose={props.closePopover}
+        canEdit={props.canEdit}
       />
     </EasingPopover>
   )
@@ -168,9 +180,13 @@ function useDragKeyframe(
     return {
       debugName: 'useDragKeyframe',
       lockCSSCursorTo: 'ew-resize',
+      projectId: props.leaf.sheetObject.address.projectId,
       onDragStart(event) {
         const props = propsRef.current
         let tempTransaction: CommitOrDiscardOrRecapture | undefined
+        if (isProjectReadOnly(props.leaf.sheetObject.address.projectId)) {
+          return false
+        }
 
         if (props.selection) {
           const {selection, leaf} = props
@@ -248,6 +264,7 @@ function useConnectorContextMenu(
 
   return useContextMenu(node, {
     displayName: 'Tween',
+    projectId: props.leaf.sheetObject.address.projectId,
     items: () => {
       const copyableKeyframes = copyableKeyframesFromSelection(
         props.leaf.sheetObject.address.projectId,
@@ -280,6 +297,9 @@ function useConnectorContextMenu(
           type: 'normal',
           label: props.selection ? 'Delete (selection)' : 'Delete',
           callback: () => {
+            if (isProjectReadOnly(props.leaf.sheetObject.address.projectId)) {
+              return
+            }
             if (props.selection) {
               props.selection.delete()
             } else {

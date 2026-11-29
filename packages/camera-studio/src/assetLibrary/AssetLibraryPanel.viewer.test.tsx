@@ -15,6 +15,8 @@
  */
 import React, {act} from 'react'
 import ReactDOM from 'react-dom/client'
+import type {ProjectId} from '@dreamerbird/core'
+import {setProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 import '../i18n'
 import type {WritableLibrarySource} from './source'
 import {StaticCatalogSource} from './staticCatalogSource'
@@ -51,7 +53,19 @@ jest.doMock('../PathPresetThumb', () => ({
 }))
 jest.doMock('../contextMenu', () => ({
   __esModule: true,
-  CanvasContextMenu: () => null,
+  CanvasContextMenu: ({
+    items,
+  }: {
+    items: {label: string; callback: () => void}[]
+  }) => (
+    <div role="menu">
+      {items.map(({label, callback}) => (
+        <button type="button" role="menuitem" key={label} onClick={callback}>
+          {label}
+        </button>
+      ))}
+    </div>
+  ),
 }))
 
 const {AssetLibraryPanel} = require('./AssetLibraryPanel') as {
@@ -118,6 +132,70 @@ function findRigTag(el: HTMLElement): HTMLElement | undefined {
     (d) => d.textContent === 'rig-test',
   ) as HTMLElement | undefined
 }
+
+test('takeover invalidates a pending asset rename and allows a fresh rename after release', async () => {
+  const entry: LibraryEntry = {
+    id: 'pose-1',
+    kind: 'pose',
+    name: 'Original pose',
+    rig: 'rig-test',
+    bones: {},
+    createdAt: 1,
+  }
+  const source = makeSource(true, [entry]) as WritableLibrarySource
+  let finishLookup!: () => void
+  source.getEntry = () =>
+    new Promise((resolve) => {
+      finishLookup = () => resolve(entry)
+    })
+  source.putEntry = async (updated) => {
+    Object.assign(entry, updated)
+  }
+  configureLibrary({sources: [source]})
+  const projectId = 'asset-library-takeover' as ProjectId
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = ReactDOM.createRoot(container)
+  const prompt = jest.spyOn(window, 'prompt').mockReturnValue('New name')
+  try {
+    await act(async () => {
+      root.render(
+        <AssetLibraryPanel projectId={projectId} kind="pose" onClose={noop} />,
+      )
+    })
+    const openMenu = () =>
+      container
+        .querySelector('.cs-asset-card')!
+        .dispatchEvent(new MouseEvent('contextmenu', {bubbles: true}))
+    act(openMenu)
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click(),
+    )
+    act(() => setProjectReadOnly(projectId, true))
+    act(openMenu)
+    expect(container.querySelector('[role="menu"]')).toBeNull()
+
+    await act(async () => {
+      setProjectReadOnly(projectId, false)
+      finishLookup()
+    })
+    expect(entry.name).toBe('Original pose')
+    expect(prompt).not.toHaveBeenCalled()
+    act(openMenu)
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click(),
+    )
+    await act(async () => finishLookup())
+    await act(async () => finishLookup())
+    expect(entry.name).toBe('New name')
+  } finally {
+    prompt.mockRestore()
+    act(() => {
+      root.unmount()
+      setProjectReadOnly(projectId, false)
+    })
+    container.remove()
+  }
+})
 
 test('纯查看器:族标签点击不弹改名 prompt(入口隐藏)', async () => {
   const promptSpy = jest.spyOn(window, 'prompt').mockReturnValue('新族名')

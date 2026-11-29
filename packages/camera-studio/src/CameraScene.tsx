@@ -1,23 +1,25 @@
 import {installCameraStyles} from './styles/theme'
-import {editable as e, SheetProvider, PerspectiveCamera} from '@dreamerbird/r3f'
+import {editable as e, SheetProvider} from '@dreamerbird/r3f'
 import {
   Grid,
   OrbitControls,
   GizmoHelper,
   GizmoViewport,
+  PerspectiveCamera,
 } from '@react-three/drei'
 import {getStudioSync, onChange, val} from '@dreamerbird/core'
 // 诊断撤销栈用:模块级单例直达私有 Studio(getStudioSync 返回的是 publicApi,
 // 空构造不存 internals,摸不到 _store._saaz——TheatreStudio.ts:121)
 import {
   getStudio,
+  getProjectUserEditing,
   revealAdditionalSequenceRows,
   pruneObjectFromOutlineCollections,
 } from '@dreamerbird/studio/camera-studio'
 import {privateAPI} from '@dreamerbird/core/camera-studio'
 import getDeep from './getDeep'
 import {usePrism, useVal} from '@dreamerbird/react'
-import type {IScrub, ISheet, ISheetObject} from '@dreamerbird/core'
+import type {IProject, ISheet, ISheetObject} from '@dreamerbird/core'
 import React, {
   Suspense,
   use,
@@ -31,7 +33,7 @@ import React, {
   useSyncExternalStore,
 } from 'react'
 import type {MutableRefObject} from 'react'
-import {Canvas, useFrame, useStore, useThree} from '@react-three/fiber'
+import {Canvas, useStore, useThree} from '@react-three/fiber'
 import {
   getLanguage,
   I18nContext,
@@ -47,7 +49,6 @@ import {parseAnimationTracks} from './animationStrips/model'
 import {registerCharacterPathEditor} from './characterPaths/CharacterPathEditor'
 import {
   Color,
-  Euler,
   LinearSRGBColorSpace,
   MOUSE,
   PMREMGenerator,
@@ -189,6 +190,7 @@ import {
   getPoseSession,
   isModelDoubleClick,
   poseHitTest,
+  requestPoseCancel,
   requestPoseExit,
   usePoseSessionKey,
 } from './poseMode/poseSession'
@@ -304,117 +306,55 @@ function Model({
   )
 }
 
-/**
- * 导演视角初始机位/瞄准点:PerspectiveCamera/Target 的 JSX position 与
- * Agent view.reset(MainOrbitControls 登记的导演控制器)同源,改一处
- * 两处一致。场景单位 = 米:机位 4.5 米外、1.7 米高,瞄准胸口(0.9 米),
- * 一个 1.8 米的人占画面约四成高,是舒服的工作取景。
- */
 const DIRECTOR_HOME_CAMERA_POSITION: [number, number, number] = [0, 1.7, 4.5]
 const DIRECTOR_HOME_TARGET_POSITION: [number, number, number] = [0, 0.9, 0]
 
-/**
- * 主画面的视角控制,操作方式与 Blender 默认键位一致:
- *   中键拖动 = 旋转视角;Shift+中键 = 平移;Ctrl/Cmd+中键 = 平滑缩放;
- *   滚轮 = 缩放;左键不驱动视角(留给点选,和 Blender 的分工一致)。
- * 场景的语义是"相机始终对准 Camera / Target 对象"(PerspectiveCamera 每帧
- * lookAt),因此平移实现为:把 OrbitControls 的新瞄准点写回 Target 对象的
- * 位置属性,让 Target 网格跟着走——不打架,还能持久化和同步。
- * 拖拽过程中把相机位置和瞄准点实时写回 theatre,studio 里的数据和画面
- * 保持一致,没有 studio 时(发布的应用)只在本地生效。
- */
+function directorViewSeed(project: IProject) {
+  const pointer = privateAPI(project)?.pointers.historic
+  const historic = pointer ? val(pointer) : undefined
+  const overrides = getDeep(historic, [
+    'sheetsById',
+    'Scene',
+    'staticOverrides',
+    'byObject',
+  ])
+  const readPosition = (
+    key: string,
+    fallback: [number, number, number],
+  ): [number, number, number] => {
+    const position = getDeep(overrides, [key, 'position'])
+    return (['x', 'y', 'z'] as const).map((axis, index) => {
+      const value = getDeep(position, [axis])
+      return typeof value === 'number' && Number.isFinite(value)
+        ? value
+        : fallback[index]
+    }) as [number, number, number]
+  }
+  return {
+    position: readPosition('Camera / Camera', DIRECTOR_HOME_CAMERA_POSITION),
+    target: new Vector3(
+      ...readPosition('Camera / Target', DIRECTOR_HOME_TARGET_POSITION),
+    ),
+  }
+}
+
 function MainOrbitControls({
-  targetRef,
-  cameraObjRef,
-  targetObjRef,
-  enabled = true,
+  camera,
+  target,
+  enabled,
 }: {
-  targetRef: React.MutableRefObject<Object3D>
-  cameraObjRef: React.MutableRefObject<ISheetObject<any> | undefined>
-  targetObjRef: React.MutableRefObject<ISheetObject<any> | undefined>
-  /** 镜头视角下停用:轨道控制器绑的是默认相机,不抢镜头画面 */
-  enabled?: boolean
+  camera: PerspectiveCameraImpl
+  target: Vector3
+  enabled: boolean
 }) {
-  // 用 state 而不是 ref 持有控制器:默认相机切换(makeDefault)时 drei 会
-  // 重建 OrbitControls 实例,ref 回调会再次触发,监听才能挂到活着的实例上
-  const [controls, setControls] = useState<any>(null)
-  // 拖拽期间(尤其平移)不把 Target 网格位置同步回瞄准点:平移刚写完
-  // theatre,网格位置要等下一拍才更新,此时回读会把瞄准点拽回旧值
-  const draggingRef = useRef(false)
-
-  // 瞄准点跟随 Target 对象的位置(Target 在编辑器里被拖动时也能跟上)
-  useFrame(() => {
-    const target = targetRef.current
-    if (
-      controls &&
-      target &&
-      !draggingRef.current &&
-      !controls.target.equals(target.position)
-    ) {
-      controls.target.copy(target.position)
-      controls.update()
-    }
-  })
-
-  useLayoutEffect(() => {
-    if (!controls) return
-
-    let scrub: IScrub | undefined
-
-    const onStart = () => {
-      draggingRef.current = true
-      const studio = getStudioSync()
-      if (!studio) return
-      scrub = studio.scrub()
-    }
-    const onChange = () => {
-      const cameraObj = cameraObjRef.current
-      if (!scrub || !cameraObj) return
-      const p = controls.object.position
-      const t = controls.target
-      try {
-        scrub.capture(({set}) => {
-          set(cameraObj.props.position, {x: p.x, y: p.y, z: p.z})
-          const targetObj = targetObjRef.current
-          if (targetObj) {
-            set(targetObj.props.position, {x: t.x, y: t.y, z: t.z})
-          }
-        })
-      } catch (err) {
-        // capture 抛错后 scrub 已被标记为 Discarded(不可再用)。扔掉引用,
-        // 放弃本次拖拽的剩余改动——否则之后每个 change 事件都会重复抛错刷屏
-        console.warn('[camera] 相机 scrub 失效,本次拖拽的剩余改动被放弃', err)
-        scrub = undefined
-      }
-    }
-    const onEnd = () => {
-      draggingRef.current = false
-      const s = scrub
-      scrub = undefined
-      try {
-        // 编辑器视角是视图态不是场景内容:持久化+同步,但不进撤销历史
-        s?.commit(false)
-      } catch (err) {
-        // scrub 已失效时 commit 会抛错,不能让它阻止引用清理
-        console.warn('[camera] 相机 scrub 提交失败', err)
-      }
-    }
-
-    controls.addEventListener('start', onStart)
-    controls.addEventListener('change', onChange)
-    controls.addEventListener('end', onEnd)
-    return () => {
-      controls.removeEventListener('start', onStart)
-      controls.removeEventListener('change', onChange)
-      controls.removeEventListener('end', onEnd)
-      scrub?.discard()
-    }
-  }, [controls, cameraObjRef, targetObjRef])
+  const [controls, setControls] = useState<React.ComponentRef<
+    typeof OrbitControls
+  > | null>(null)
 
   // Ctrl/Cmd 按住期间把中键从"旋转"临时切换为"缩放"(Blender 的 Ctrl+中键);
   // OrbitControls 只内置了"旋转+修饰键→平移",不支持修饰键切缩放,所以自己换
   useLayoutEffect(() => {
-    if (!controls) return
+    if (!controls || !enabled) return
     const toDolly = (e: KeyboardEvent) => {
       if (e.key === 'Control' || e.key === 'Meta') {
         controls.mouseButtons.MIDDLE = MOUSE.DOLLY
@@ -437,7 +377,7 @@ function MainOrbitControls({
       window.removeEventListener('keyup', toRotate)
       window.removeEventListener('blur', reset)
     }
-  }, [controls])
+  }, [controls, enabled])
 
   // 触控板手势对齐 Blender:双指滑动=旋转视角,捏合=缩放,鼠标滚轮保持缩放。
   // 浏览器里三者都是 wheel 事件,区分方式:
@@ -446,8 +386,8 @@ function MainOrbitControls({
   //   双指滑动 —— 小而密的像素 delta(常带小数),拦下来自己转成旋转。
   // 启发式不是 100% 可靠:触控板快速甩动偶尔会被当成滚轮(变成缩放),可接受。
   useLayoutEffect(() => {
-    if (!controls) return
-    const element = controls.domElement as HTMLElement
+    const element = controls?.domElement
+    if (!controls || !enabled || !element) return
     const spherical = new Spherical()
     const offset = new Vector3()
     const panOffset = new Vector3()
@@ -467,7 +407,6 @@ function MainOrbitControls({
       // Blender 是"视角跟着鼠标方向走",OrbitControls 默认是"内容跟着鼠标走"
       if (e.shiftKey) {
         if (controls.enablePan === false) return
-        const camera = controls.object
         offset.copy(camera.position).sub(controls.target)
         const targetDistance =
           offset.length() * Math.tan(((camera.fov / 2) * Math.PI) / 180)
@@ -481,11 +420,9 @@ function MainOrbitControls({
           )
         if (panOffset.lengthSq() < EPS) return
 
-        controls.dispatchEvent({type: 'start'})
         camera.position.add(panOffset)
         controls.target.add(panOffset)
         controls.update()
-        controls.dispatchEvent({type: 'end'})
         return
       }
 
@@ -508,28 +445,18 @@ function MainOrbitControls({
       )
       offset.setFromSpherical(spherical).add(controls.target)
 
-      // 触控板惯性流里混着大量零增量事件;位置没变化就不派生 start/end,
-      // 否则每次都提交一个空 scrub,控制台被 "Scrub is empty" 刷屏
       if (offset.distanceToSquared(controls.object.position) < EPS) return
 
-      // 走和拖拽一样的事件流:start/end 包住 change,写回 theatre 的逻辑直接复用
-      controls.dispatchEvent({type: 'start'})
       controls.object.position.copy(offset)
       controls.update()
-      controls.dispatchEvent({type: 'end'})
     }
 
     // capture + stopImmediatePropagation:抢在 OrbitControls 自己的 wheel 监听之前拦下
     element.addEventListener('wheel', onWheel, {passive: false, capture: true})
-    return () =>
-      element.removeEventListener('wheel', onWheel, {capture: true} as any)
-  }, [controls])
+    return () => element.removeEventListener('wheel', onWheel, {capture: true})
+  }, [camera, controls, enabled])
 
-  // Agent view.* 导演视角命令(Task 12):把 orbit/pan/dolly/reset 登记到
-  // directorView 模块表。四个操作都复用拖拽的事件流(start → 改机位/瞄准点
-  // → update → end),写回 theatre 的 scrub 逻辑随之复用;新位置先算好再
-  // 派生事件,零增量不产生空 scrub(同触控板 wheel 处理)。cleanup 由
-  // registerDirectorView 的同引用校验保证只解绑自己这一代。
+  const invalidate = useThree((state) => state.invalidate)
   useLayoutEffect(() => {
     if (!controls) return
     const spherical = new Spherical()
@@ -550,10 +477,9 @@ function MainOrbitControls({
         )
         offset.setFromSpherical(spherical).add(controls.target)
         if (offset.distanceToSquared(controls.object.position) < EPS) return
-        controls.dispatchEvent({type: 'start'})
         controls.object.position.copy(offset)
         controls.update()
-        controls.dispatchEvent({type: 'end'})
+        invalidate()
       },
       pan({deltaX, deltaY}) {
         const camera = controls.object
@@ -564,11 +490,10 @@ function MainOrbitControls({
             offset.setFromMatrixColumn(camera.matrix, 1).multiplyScalar(deltaY),
           )
         if (panOffset.lengthSq() < EPS) return
-        controls.dispatchEvent({type: 'start'})
         camera.position.add(panOffset)
         controls.target.add(panOffset)
         controls.update()
-        controls.dispatchEvent({type: 'end'})
+        invalidate()
       },
       dolly({delta}) {
         offset.copy(controls.object.position).sub(controls.target)
@@ -576,12 +501,11 @@ function MainOrbitControls({
         // 正值 = 靠近瞄准点;不小于轨道最小距离(兜底 0.01 防与瞄准点重合)
         const next = Math.max(controls.minDistance || 0.01, length - delta)
         if (Math.abs(next - length) < EPS) return
-        controls.dispatchEvent({type: 'start'})
         controls.object.position.copy(
           offset.setLength(next).add(controls.target),
         )
         controls.update()
-        controls.dispatchEvent({type: 'end'})
+        invalidate()
       },
       reset() {
         const camera = controls.object
@@ -593,19 +517,20 @@ function MainOrbitControls({
             offset.set(...DIRECTOR_HOME_TARGET_POSITION),
           ) < EPS
         if (atRest) return
-        controls.dispatchEvent({type: 'start'})
         camera.position.set(...DIRECTOR_HOME_CAMERA_POSITION)
         controls.target.set(...DIRECTOR_HOME_TARGET_POSITION)
         controls.update()
-        controls.dispatchEvent({type: 'end'})
+        invalidate()
       },
     }
     return registerDirectorView(controller)
-  }, [controls])
+  }, [controls, invalidate])
 
   return (
     <OrbitControls
       ref={setControls}
+      camera={camera}
+      target={target}
       makeDefault // 让 GizmoHelper 能读到 controls.target 并在吸附动画后复位 camera.up
       enabled={enabled}
       enableDamping={false}
@@ -633,57 +558,13 @@ function MainOrbitControls({
  * 相机的朝向不用写回——PerspectiveCamera 每帧 lookAt Target,位置对了朝向就对。
  */
 function GizmoNav({
-  cameraObjRef,
   renderPriority,
   layout,
 }: {
-  cameraObjRef: React.MutableRefObject<ISheetObject<any> | undefined>
   renderPriority: number
   layout: GizmoLayout | null
 }) {
   const camera = useThree((s) => s.camera)
-  const scrubRef = useRef<IScrub | undefined>(undefined)
-  const commitTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  )
-
-  const onUpdate = useCallback(() => {
-    const studio = getStudioSync()
-    const cameraObj = cameraObjRef.current
-    if (!studio || !cameraObj) return
-    if (!scrubRef.current) scrubRef.current = studio.scrub()
-    const p = camera.position
-    try {
-      scrubRef.current.capture(({set}) => {
-        set(cameraObj.props.position, {x: p.x, y: p.y, z: p.z})
-      })
-    } catch (err) {
-      // capture 抛错后 scrub 已被标记为 Discarded(不可再用)。扔掉引用,
-      // 否则吸附动画剩余每一帧都会重复抛错
-      console.warn('[camera] gizmo scrub 失效,本次吸附的剩余改动被放弃', err)
-      scrubRef.current = undefined
-      return
-    }
-    if (commitTimerRef.current) clearTimeout(commitTimerRef.current)
-    commitTimerRef.current = setTimeout(() => {
-      const s = scrubRef.current
-      scrubRef.current = undefined
-      try {
-        // 导航轴吸附同属编辑器视角:持久化,但不进撤销历史
-        s?.commit(false)
-      } catch (err) {
-        // scrub 已失效时 commit 会抛错,不能让它阻止引用清理
-        console.warn('[camera] gizmo scrub 提交失败', err)
-      }
-    }, 200)
-  }, [camera, cameraObjRef])
-
-  useEffect(
-    () => () => {
-      if (commitTimerRef.current) clearTimeout(commitTimerRef.current)
-    },
-    [],
-  )
 
   if (!layout) return null
   return (
@@ -693,7 +574,6 @@ function GizmoNav({
       key={camera.uuid}
       alignment="top-right"
       margin={[layout.right, layout.top]}
-      onUpdate={onUpdate}
       renderPriority={renderPriority}
     >
       <GizmoViewport labelColor="white" />
@@ -813,13 +693,14 @@ function GroundGrid() {
  * (组件按 theatre 属性默认值落地)。UI 顶栏「添加相机」与 Agent
  * cameras.create(fromCurrentView) 的 Scene Runtime 绑定共用。
  */
-export function captureCameraSeed(
-  mainCam: ISheetObject<any> | undefined,
+function captureCameraSeed(
+  mainCam: PerspectiveCameraImpl | null,
 ): CameraSeed | undefined {
   if (!mainCam) return undefined
+  const {position, rotation} = mainCam
   return {
-    position: val(mainCam.props.position) as CameraSeed['position'],
-    rotation: val(mainCam.props.rotation) as CameraSeed['rotation'],
+    position: {x: position.x, y: position.y, z: position.z},
+    rotation: {x: rotation.x, y: rotation.y, z: rotation.z},
   }
 }
 
@@ -829,15 +710,10 @@ export function captureCameraSeed(
  * 无导演相机退场景中心上方。UI 顶栏「添加锚点」与 Agent
  * anchors.create(缺省 position)的 Scene Runtime 绑定共用。
  */
-export function captureAnchorSeed(
-  mainCam: ISheetObject<any> | undefined,
-): AnchorSeed {
+function captureAnchorSeed(mainCam: PerspectiveCameraImpl | null): AnchorSeed {
   if (!mainCam) return {position: {x: 0, y: 1, z: 0}}
-  const p = val(mainCam.props.position) as {x: number; y: number; z: number}
-  const r = val(mainCam.props.rotation) as {x: number; y: number; z: number}
-  const forward = new Vector3(0, 0, -1).applyEuler(
-    new Euler(r.x, r.y, r.z, 'XYZ'),
-  )
+  const p = mainCam.position
+  const forward = mainCam.getWorldDirection(new Vector3())
   return {
     position: {
       x: p.x + forward.x * 5,
@@ -861,6 +737,7 @@ export function CameraScene({
   includeDemoModel = true,
   demoDracoDecoderPath,
   viewportRendering,
+  captureOnly = false,
   headerActions,
   onCloseScene,
   onSaveExport,
@@ -868,9 +745,11 @@ export function CameraScene({
   // CameraScene 本身在下面的 I18nProvider 外，单独订阅以更新直接渲染的文案。
   useSyncExternalStore(onLanguageChange, getLanguage, getLanguage)
   const t = useT()
-  const cameraTargetRef = useRef<Mesh>(null!)
-  const cameraObjRef = useRef<ISheetObject<any> | undefined>(undefined)
-  const targetObjRef = useRef<ISheetObject<any> | undefined>(undefined)
+  const director = useMemo(() => directorViewSeed(project), [project])
+  const [directorCamera, setDirectorCamera] =
+    useState<PerspectiveCameraImpl | null>(null)
+  const directorCameraRef = useRef(directorCamera)
+  directorCameraRef.current = directorCamera
   // 场景摄像机(镜头):独立于编辑主视角,取景用于画中画/镜头视角。
   // 每台相机一对 objRef,按 cameraKey 取(单对 ref 会被多实例互相覆盖)
   const shotRefsMapRef = useRef(new Map<string, ShotObjRefs>())
@@ -968,6 +847,16 @@ export function CameraScene({
 
   // project 来自 props(T9):宿主经 sceneProps 注入,bootstrap 已解析
   const sheet = project.sheet('Scene')
+  const userEditing = getProjectUserEditing(sheet.address.projectId)
+  const userCanEdit = useCallback(
+    () => !captureOnly && !userEditing.readOnly,
+    [captureOnly, userEditing],
+  )
+  const readOnly = useSyncExternalStore(
+    userEditing.subscribe,
+    () => !userCanEdit(),
+    () => captureOnly,
+  )
   useLayoutEffect(registerCharacterPathEditor, [])
   // 「瞄准目标」下拉的动态选项(aimTargetOptions)在 studio 面板渲染时
   // 调用,不在 React 上下文里——把当前 sheet 喂给模块级 optionsSheet,
@@ -1004,17 +893,27 @@ export function CameraScene({
 
   // 添加相机:取景种子由 captureCameraSeed 从当前导演视角捕获
   const addCamera = useCallback(() => {
+    if (!userCanEdit()) return
     const entry = nextCameraEntry(sheet, cameras)
-    addCameraToRegistry(sheet, entry, captureCameraSeed(cameraObjRef.current))
+    addCameraToRegistry(
+      sheet,
+      entry,
+      captureCameraSeed(directorCameraRef.current),
+    )
     // 新相机落地即活动(用户刚加的就是他想看的)
     setActiveCameraKey(entry.cameraKey)
-  }, [cameras, sheet])
+  }, [cameras, sheet, userCanEdit])
 
   // 添加锚点:落点由 captureAnchorSeed 计算(导演视角前方约 5 单位)
   const addAnchor = useCallback(() => {
+    if (!userCanEdit()) return
     const key = nextAnchorKey(anchors)
-    addAnchorToRegistry(sheet, key, captureAnchorSeed(cameraObjRef.current))
-  }, [anchors, sheet])
+    addAnchorToRegistry(
+      sheet,
+      key,
+      captureAnchorSeed(directorCameraRef.current),
+    )
+  }, [anchors, sheet, userCanEdit])
 
   // 大纲右键删除走宿主注册表删除流程(与画布右键同一套真删);
   // extend 按 id 幂等覆盖,重复执行安全
@@ -1040,10 +939,12 @@ export function CameraScene({
           deleteCamera(entry)
         },
         removeAnchor: (key) => {
+          if (!userCanEdit()) return
           removeAnchor(sheet, key, collectAnchorChildResets(sheet, key))
           afterSceneObjectDeleted('anchor', key)
         },
         removePlacement: (key) => {
+          if (!userCanEdit()) return
           deletePlacement(sheet, key)
           afterSceneObjectDeleted('model', key)
         },
@@ -1059,13 +960,6 @@ export function CameraScene({
   useEffect(() => {
     if (!activeCamera && shotView && !exporting) setShotView(false)
   }, [activeCamera, shotView, exporting])
-
-  // 导演视角的瞄准点只是编辑手势目标,不属于成片。
-  useEffect(() => {
-    const target = cameraTargetRef.current
-    if (!target) return
-    return registerEditorOnly(target)
-  }, [])
 
   // 导出锁定开录时的相机;它中途被删(本地/对端)就中止录制(丢弃)
   const exportCameraKeyRef = useRef<string | null>(null)
@@ -1094,6 +988,7 @@ export function CameraScene({
     () =>
       createSceneExportController({
         sheet,
+        isReadOnly: () => !userCanEdit(),
         getActiveCameraKey: () =>
           activeCameraForExportRef.current?.cameraKey ?? null,
         hasCamera: (cameraKey) =>
@@ -1110,7 +1005,7 @@ export function CameraScene({
           exportCameraKeyRef.current = cameraKey
         },
       }),
-    [sheet],
+    [sheet, userCanEdit],
   )
   // 登记给 Agent exports.startVideo(getSceneExportController);卸载先
   // dispose(abort 在录任务 → 恢复视图 → 拒绝未完成任务)再解绑,
@@ -1162,8 +1057,7 @@ export function CameraScene({
   }, [])
   // 调试/自动化验证挂钩:浏览器里直接读写 sheet 对象与选中态
   ;(window as any).__cameraShot = {
-    cameraObjRef,
-    targetObjRef,
+    directorCameraRef,
     shotRefs: shotRefsMapRef.current,
     activeKey: () => activeCamera?.cameraKey ?? null,
   }
@@ -1189,7 +1083,7 @@ export function CameraScene({
     return s?._store?._saaz ?? s?._saaz ?? 'no saaz'
   }
   const {
-    placing,
+    placing: placementPreview,
     getPlacing,
     pendingEntries,
     startPlacingFromLibrary,
@@ -1199,7 +1093,8 @@ export function CameraScene({
     confirmPlacing,
     clearPending,
   } = usePlacementController(project, sheet)
-  const [gizmoMode, setGizmoMode] = useGizmoMode()
+  const placing = readOnly ? null : placementPreview
+  const [gizmoMode, setGizmoMode] = useGizmoMode(userCanEdit)
   // 正在摆姿势的 placementKey(无会话为 null):Esc/双击空白/播放自动退出都靠它
   const poseSessionKey = usePoseSessionKey()
   // 资产库拆成四个独立框体,按使用需要弹出:模型/路径走顶栏按钮,
@@ -1226,11 +1121,12 @@ export function CameraScene({
   const modelPlacement = placing && 'mode' in placing ? placing : null
   const startModelPlacement = useCallback(
     (entry: ModelEntry, mode: 'click' | 'drag') => {
+      if (!userCanEdit()) return
       startPlacingFromLibrary(entry, mode).catch((err) => {
         console.warn('[placement] 库模型加载失败', err)
       })
     },
-    [startPlacingFromLibrary],
+    [startPlacingFromLibrary, userCanEdit],
   )
   // 右键已放置模型弹出的操作菜单:记录目标条目和光标位置
   const [objectMenu, setObjectMenu] = useState<{
@@ -1244,6 +1140,21 @@ export function CameraScene({
   const closePathMenu = useCallback(() => setPathMenu(null), [])
   const closeCameraMenu = useCallback(() => setCameraMenu(null), [])
   const closeAnchorMenu = useCallback(() => setAnchorMenu(null), [])
+
+  useLayoutEffect(
+    () =>
+      userEditing.onCancel(() => {
+        exportController.cancel()
+        requestPoseCancel()
+        setPresetDrag(null)
+        setEditingPath(null)
+        setSelectedPathPoint(null)
+        setObjectMenu(null)
+        setPathMenu(null)
+        setAnchorMenu(null)
+      }),
+    [userEditing, exportController],
+  )
 
   // 对象删除后的会话清理(2026-10-19,Task 14 从各删除流程抽出共用;
   // Agent objects.delete 经 runtime handler 调同一实现):项目数据已由
@@ -1292,10 +1203,11 @@ export function CameraScene({
   // 活动相机被删时 activeCamera 推导自动顺位给清单第一台
   const deleteCamera = useCallback(
     (entry: CameraEntry) => {
+      if (!userCanEdit()) return
       removeCamera(sheet, entry)
       afterSceneObjectDeleted('camera', entry.cameraKey)
     },
-    [sheet, afterSceneObjectDeleted],
+    [sheet, afterSceneObjectDeleted, userCanEdit],
   )
 
   const exportSinks = useMemo(
@@ -1321,6 +1233,7 @@ export function CameraScene({
     [onError],
   )
   const handleExportImage = useCallback(async () => {
+    if (!userCanEdit()) return
     setOutputBusy(true)
     try {
       const result = await exportController.captureStill()
@@ -1331,9 +1244,10 @@ export function CameraScene({
     } finally {
       setOutputBusy(false)
     }
-  }, [exportController, onSaveExport, reportExportError])
+  }, [exportController, onSaveExport, reportExportError, userCanEdit])
   const handlePickExportSink = useCallback(
     async (sink?: ExportSink) => {
+      if (!userCanEdit()) return
       try {
         const result = await exportController.startVideo({sink})
         if (!result || !onSaveExport) return
@@ -1347,7 +1261,7 @@ export function CameraScene({
         reportExportError(error)
       }
     },
-    [exportController, onSaveExport, reportExportError],
+    [exportController, onSaveExport, reportExportError, userCanEdit],
   )
   const handleStopExport = useCallback(
     () => exportHandleRef.current?.finishEarly(),
@@ -1415,7 +1329,7 @@ export function CameraScene({
   // Tab 进出编辑模式(Blender 同款);输入框里不抢 Tab(留给焦点跳转)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return
+      if (e.key !== 'Tab' || !userCanEdit()) return
       const target = e.target as HTMLElement | null
       if (
         target &&
@@ -1448,7 +1362,7 @@ export function CameraScene({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sheet, shotView, enterPathEdit, exitPathEdit, paths])
+  }, [sheet, shotView, enterPathEdit, exitPathEdit, paths, userCanEdit])
 
   // 切镜头视角自动退出编辑模式(路径在镜头视角本就全部隐藏)
   useEffect(() => {
@@ -1478,13 +1392,13 @@ export function CameraScene({
       : undefined
     return (
       (camObj ? (val(camObj.props.position) as {y: number}).y : undefined) ??
-      (cameraObjRef.current
-        ? (val(cameraObjRef.current.props.position) as {y: number}).y
-        : 5)
+      directorCameraRef.current?.position.y ??
+      5
     )
   }, [activeCamera])
   const placePresetPath = useCallback(
     (preset: PathPreset, at?: {x: number; y: number; z: number}) => {
+      if (!userCanEdit()) return
       // 落点三维都进来:拖拽放置的高度由视平面/表面吸附决定(所见即所得),
       // 点击放置没有落点,高度退回活动相机当前 Y
       const center = {
@@ -1512,7 +1426,7 @@ export function CameraScene({
       addPathToRegistry(sheet, entry)
       enterPathEdit(entry.pathKey)
     },
-    [sheet, pathPresetHeight, enterPathEdit],
+    [sheet, pathPresetHeight, enterPathEdit, userCanEdit],
   )
 
   // 删除整条路径:领域函数在 agent/pathCommands(deletePathDomain,
@@ -1521,6 +1435,7 @@ export function CameraScene({
   // 菜单/大纲集合/选区)走 afterSceneObjectDeleted 的共用实现
   const removePath = useCallback(
     (metaKey: string) => {
+      if (!userCanEdit()) return
       deletePathDomain(sheet, metaKey, {
         boundCameras: collectBoundCameraResets(
           sheet,
@@ -1530,11 +1445,11 @@ export function CameraScene({
       })
       afterSceneObjectDeleted('path', metaKey)
     },
-    [sheet, afterSceneObjectDeleted],
+    [sheet, afterSceneObjectDeleted, userCanEdit],
   )
 
   const deleteSelectedPathPoint = useCallback(() => {
-    if (!selectedPathPoint) return
+    if (!selectedPathPoint || !userCanEdit()) return
     // 删掉最后一个点 = 删除整条路径("没点就不出现")
     if (readPathPoints(sheet, selectedPathPoint.metaKey).length <= 1) {
       removePath(selectedPathPoint.metaKey)
@@ -1545,7 +1460,7 @@ export function CameraScene({
     ) {
       setSelectedPathPoint(null)
     }
-  }, [sheet, selectedPathPoint, removePath])
+  }, [sheet, selectedPathPoint, removePath, userCanEdit])
 
   // 启动自检(只在挂载时跑一次):对象在但注册表没有 = 孤儿(老结构
   // 残留的空路径对象),真删——"没点就不出现"。legacy 只查 Pos Path 一个
@@ -1597,6 +1512,7 @@ export function CameraScene({
   // 这里是无相机面板时的入口(路径右键菜单)
   const bindPathToActiveCamera = useCallback(
     (pathKey: string) => {
+      if (!userCanEdit()) return
       const studio = getStudioSync()
       const cam = activeCamera
         ? shotRefsMapRef.current.get(activeCamera.cameraKey)?.camera.current
@@ -1608,7 +1524,7 @@ export function CameraScene({
       })
       scrub.commit()
     },
-    [activeCamera],
+    [activeCamera, userCanEdit],
   )
 
   // 钉到播放头:把控制点的抵达时间变成时间轴上的标准关键帧。
@@ -1617,6 +1533,7 @@ export function CameraScene({
   // 值=锚点的关键帧;拖关键帧 = 改抵达时间,删关键帧 = 解钉,撤销照常
   const pinPathPointAtPlayhead = useCallback(
     (u: number) => {
+      if (!userCanEdit()) return
       const studio = getStudioSync()
       if (!studio || !editingPathMeta) return
       const hasTrack =
@@ -1635,7 +1552,7 @@ export function CameraScene({
       scrub.capture(({set}) => set(editingPathMeta.props.progress, u))
       scrub.commit()
     },
-    [editingPathMeta],
+    [editingPathMeta, userCanEdit],
   )
 
   // 行进进度轨道的关键帧(响应式:打帧/拖帧/删帧/撤销都反映),
@@ -1688,16 +1605,20 @@ export function CameraScene({
     const studio = getStudioSync()
     if (!studio) return
     return bindUndoShortcuts(
-      () => studio.undo(),
-      () => studio.redo(),
+      () => {
+        if (userCanEdit()) studio.undo()
+      },
+      () => {
+        if (userCanEdit()) studio.redo()
+      },
     )
-  }, [])
+  }, [userCanEdit])
 
   // 姿势模式下 Esc/Enter 退出(提交);导出中/镜头视角的 Esc 语义优先,不抢
   useEffect(() => {
     if (!poseSessionKey || shotView || exporting) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' && e.key !== 'Enter') return
+      if (!userCanEdit() || (e.key !== 'Escape' && e.key !== 'Enter')) return
       // Enter 在交互元素(输入框/按钮/链接等)里是控件自身语义——按钮
       // Enter=click,会在保存帧之后误触按钮处理器(打帧/清除把刚存的帧
       // 覆盖或删轨);studio UI 内的事件也不触发(shadow DOM retarget,
@@ -1711,7 +1632,7 @@ export function CameraScene({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [poseSessionKey, shotView, exporting])
+  }, [poseSessionKey, shotView, exporting, userCanEdit])
 
   // 双击空白退出姿势模式:落在模型上的双击由模型自己处理(进入/切换);
   // 落在控制球/被摆模型上不算空白(poseHitTest);只认画布,UI 面板里的
@@ -1719,6 +1640,7 @@ export function CameraScene({
   useEffect(() => {
     if (!poseSessionKey) return
     const onDblClick = (e: MouseEvent) => {
+      if (!userCanEdit()) return
       if (!(e.target instanceof HTMLCanvasElement)) return
       if (isModelDoubleClick(e.timeStamp)) return
       if (poseHitTest(e)) return
@@ -1726,14 +1648,14 @@ export function CameraScene({
     }
     window.addEventListener('dblclick', onDblClick)
     return () => window.removeEventListener('dblclick', onDblClick)
-  }, [poseSessionKey])
+  }, [poseSessionKey, userCanEdit])
 
   // 序列开始播放 = mixer 接管骨骼,姿势模式自动提交退出
   useEffect(() => {
     return onChange(sheet.sequence.pointer.playing, (playing) => {
-      if (playing && getPoseSession()) requestPoseExit()
+      if (playing && userCanEdit() && getPoseSession()) requestPoseExit()
     })
-  }, [sheet])
+  }, [sheet, userCanEdit])
 
   // 选中单个库来源模型时,异步查其 rig 给面板过滤动画
   useEffect(() => {
@@ -1764,6 +1686,7 @@ export function CameraScene({
 
   const applyAnimation = useCallback(
     (animEntry: AnimationEntry) => {
+      if (!userCanEdit()) return
       const studio = getStudioSync()
       if (!studio || !selectedPlacement) return
       const scrub = studio.scrub()
@@ -1772,18 +1695,18 @@ export function CameraScene({
       })
       scrub.commit()
     },
-    [selectedPlacement],
+    [selectedPlacement, userCanEdit],
   )
 
   const applyPose = useCallback(
     (poseEntry: PoseEntry) => {
-      if (!selectedPlacement) return
+      if (!selectedPlacement || !userCanEdit()) return
       // 库姿势应用(spec §6.2/§7.3):写 lib 引用。有轨道时在播放头写
       // 关键帧(引用入帧);无轨道时写静态值,不建轨道——固定姿势不
       // 意外多出轨道。旧「顺手清 poseOverride」随两字段合并消失。
       setPoseValue(selectedPlacement, serializeLibPose(poseEntry.id))
     },
-    [selectedPlacement],
+    [selectedPlacement, userCanEdit],
   )
 
   // 抽帧存姿势:从当前选中的已放置模型实例捕获骨骼状态入库。
@@ -1791,6 +1714,8 @@ export function CameraScene({
   // poses.saveCurrent 共用 poseMode/savePose.savePoseFromInstance;
   // 这里只负责 UI 侧的名称来源(prompt)与告警。
   const onSavePose = useCallback(async () => {
+    if (!userCanEdit()) return
+    const canFinish = userEditing.guard()
     try {
       const placement = selectedPlacement
         ? getPlacementInstanceForObject(selectedPlacement)
@@ -1801,6 +1726,7 @@ export function CameraScene({
       const poseEntries = (await getLibrary().listEntries(
         'pose',
       )) as PoseEntry[]
+      if (!canFinish()) return
       const defaultName = `姿势-${poseEntries.length + 1}`
       const name = window.prompt('姿势名称', defaultName)?.trim()
       if (!name) return
@@ -1813,7 +1739,7 @@ export function CameraScene({
     } catch (err) {
       console.warn('[assetLibrary] 存姿势失败', err)
     }
-  }, [selectedPlacement])
+  }, [selectedPlacement, userCanEdit, userEditing])
 
   const canApplyAnimation =
     selectedPlacement !== null &&
@@ -1850,15 +1776,15 @@ export function CameraScene({
       : null
   const poseStatus = poseStatusText(selectedPoseJson, poseLibName, t)
   const onWritePoseKeyframe = useCallback(() => {
-    if (selectedPlacement)
+    if (selectedPlacement && userCanEdit())
       writePoseKeyframe(selectedPlacement, selectedPoseJson)
-  }, [selectedPlacement, selectedPoseJson])
+  }, [selectedPlacement, selectedPoseJson, userCanEdit])
   const onClearPose = useCallback(() => {
-    if (!selectedPlacement) return
+    if (!selectedPlacement || !userCanEdit()) return
     // 单事务删轨 + 清静态(一个撤销步骤),与 Agent poses.clear 共用
     // poseTrack.clearPoseValue;空姿势是明确 no-op,不产生空撤销步
     clearPoseValue(selectedPlacement)
-  }, [selectedPlacement])
+  }, [selectedPlacement, userCanEdit])
 
   // ── 宿主能力句柄(规格:host-picker-integration)────────────
   // 纯转发既有函数;宿主注入自己的选择框后,经 onFlows 拿到句柄,
@@ -1871,13 +1797,27 @@ export function CameraScene({
   // 句柄方法调用时才取最新 deps,useMemo([]) 只组装一次,无陈旧闭包。
   const hostFlowDepsRef = useRef<HostFlowDeps | null>(null)
   hostFlowDepsRef.current = {
-    startPlacingFromLibrary,
-    placeLibraryEntryAt,
+    async startPlacingFromLibrary(entry) {
+      if (userCanEdit()) await startPlacingFromLibrary(entry)
+    },
+    placeLibraryEntryAt(entry, point) {
+      if (userCanEdit()) placeLibraryEntryAt(entry, point)
+    },
     placePresetPath,
     addCamera,
     addAnchor,
-    cancelPlacing,
-    importModel: importModelFile,
+    cancelPlacing() {
+      if (userCanEdit()) cancelPlacing()
+    },
+    async importModel(file) {
+      const canWrite = userEditing.guard()
+      const checkPermission = () => {
+        if (!userCanEdit() || !canWrite())
+          throw new AgentApiError('INVALID_STATE', 'Camera Studio is read-only')
+      }
+      checkPermission()
+      return importModelFile(file, undefined, undefined, checkPermission)
+    },
   }
   const flows = useMemo(
     () => createHostFlows(() => hostFlowDepsRef.current!),
@@ -1925,7 +1865,9 @@ export function CameraScene({
     exitPathEditOnBlur,
     afterSceneObjectDeleted,
   }
+  const [captureRendererReady, setCaptureRendererReady] = useState(false)
   useEffect(() => {
+    if (captureOnly && !captureRendererReady) return
     const deps = () => agentDepsRef.current!
     const handlers: AgentSceneRuntimeHandlers = {
       // 模型:转发 placeLibraryEntryAt(Task 8 已返回 {key, persisted},
@@ -1943,7 +1885,7 @@ export function CameraScene({
         addCameraToRegistry(
           sheet,
           entry,
-          seed ?? captureCameraSeed(cameraObjRef.current),
+          seed ?? captureCameraSeed(directorCameraRef.current),
         )
         return {key: entry.cameraKey}
       },
@@ -1953,7 +1895,7 @@ export function CameraScene({
         addAnchorToRegistry(
           sheet,
           key,
-          position ? {position} : captureAnchorSeed(cameraObjRef.current),
+          position ? {position} : captureAnchorSeed(directorCameraRef.current),
         )
         return {key}
       },
@@ -1997,7 +1939,7 @@ export function CameraScene({
     }
     return bindCameraStudioSceneHandlers(handlers)
     // sheet 随 project 固定(组件实例不换 project);deps 全部走 ref
-  }, [sheet, updateRendering])
+  }, [sheet, updateRendering, captureOnly, captureRendererReady])
 
   useEffect(() => {
     setPlacingSnapshot(placing)
@@ -2006,12 +1948,16 @@ export function CameraScene({
   // (picker-frames-registry 机制),不再经组件 props 覆盖(T9 随
   // CameraScene props 收紧为 {project, onFlows} 移除)
   const handleToggleModel = useMemo(
-    () => () => toggleFrame('model'),
-    [toggleFrame],
+    () => () => {
+      if (userCanEdit()) toggleFrame('model')
+    },
+    [toggleFrame, userCanEdit],
   )
   const handleTogglePath = useMemo(
-    () => () => toggleFrame('path'),
-    [toggleFrame],
+    () => () => {
+      if (userCanEdit()) toggleFrame('path')
+    },
+    [toggleFrame, userCanEdit],
   )
   // 稳定引用:行为不变(setPipVisible 取反),与 handleToggleModel/Path 同模式
   const handleTogglePip = useCallback(() => setPipVisible((v) => !v), [])
@@ -2042,297 +1988,330 @@ export function CameraScene({
   return (
     <SceneI18nRoot>
       <div ref={sceneRef} className="cs-editor">
-        <HostFlowsWiring flows={flows} onFlows={onFlows} />
-        <TopToolbar
-          gizmoMode={gizmoMode}
-          headerActions={headerActions}
-          onSelectGizmoMode={setGizmoMode}
-          renderMode={renderMode}
-          onSelectRenderMode={(mode) => updateRendering({mode})}
-          characterNamesVisible={characterNamesVisible}
-          onToggleCharacterNames={() =>
-            updateRendering({
-              characterNamesVisible:
-                !renderingRef.current.characterNamesVisible,
-            })
-          }
-          onToggleModelLibrary={handleToggleModel}
-          onTogglePathLibrary={handleTogglePath}
-          onAddCamera={addCamera}
-          onAddAnchor={addAnchor}
-          exportSinks={exportSinks}
-          exporting={exporting && !outputBusy}
-          onExportImage={handleExportImage}
-          onExportVideo={onSaveExport ? handlePickExportSink : undefined}
-          onPickExportSink={handlePickExportSink}
-          onStopExport={handleStopExport}
-          exportDisabled={!activeCamera || outputBusy}
-          onCloseScene={onCloseScene}
-          pipVisible={pipVisible}
-          onTogglePip={handleTogglePip}
-          pipDisabled={!activeCamera}
-          libraryDisabled={!!placing || presetDrag !== null}
-        />
-        {!shotView && activeCamera && pipVisible && (
-          <div
-            className="cs-preview-frame"
-            data-manga={isManga ? '' : undefined}
-            style={{right: pipRight, bottom: pipBottom}}
-          >
-            {/* 左上角:相机选择器(hover 到画中画才显示,点选 = 设为活动相机) */}
-            <PipCameraSelector
-              cameras={cameras}
-              activeKey={activeCamera.cameraKey}
-              onSelect={setActiveCameraKey}
-              visible={pipHovered}
+        {!captureOnly && (
+          <>
+            <HostFlowsWiring flows={flows} onFlows={onFlows} />
+            <TopToolbar
+              readOnly={readOnly}
+              gizmoMode={gizmoMode}
+              headerActions={headerActions}
+              onSelectGizmoMode={(mode) => {
+                if (userCanEdit()) setGizmoMode(mode)
+              }}
+              renderMode={renderMode}
+              onSelectRenderMode={(mode) => updateRendering({mode})}
+              characterNamesVisible={characterNamesVisible}
+              onToggleCharacterNames={() =>
+                updateRendering({
+                  characterNamesVisible:
+                    !renderingRef.current.characterNamesVisible,
+                })
+              }
+              onToggleModelLibrary={handleToggleModel}
+              onTogglePathLibrary={handleTogglePath}
+              onAddCamera={addCamera}
+              onAddAnchor={addAnchor}
+              exportSinks={exportSinks}
+              exporting={exporting && !outputBusy}
+              onExportImage={handleExportImage}
+              onExportVideo={onSaveExport ? handlePickExportSink : undefined}
+              onPickExportSink={handlePickExportSink}
+              onStopExport={handleStopExport}
+              exportDisabled={readOnly || !activeCamera || outputBusy}
+              onCloseScene={onCloseScene}
+              pipVisible={pipVisible}
+              onTogglePip={handleTogglePip}
+              pipDisabled={!activeCamera}
+              libraryDisabled={!!placing || presetDrag !== null}
             />
-          </div>
-        )}
-        {(modelPlacement || presetDrag) && (
-          <div role="status" className="cs-placement-status">
-            {modelPlacement?.point
-              ? t('pg.placement.loading', {name: modelPlacement.label})
-              : modelPlacement?.mode === 'click'
-                ? t('pg.placement.click', {name: modelPlacement.label})
-                : t('pg.placement.drag')}
-          </div>
-        )}
-        {shotView && (
-          <div className="cs-shot-view-status">镜头视角 · Esc 返回导演视角</div>
-        )}
-        {frameOpen.model && (
-          <ModelPickerSlot
-            onPlaceModel={(entry) => startModelPlacement(entry, 'click')}
-            onDragStartModel={(entry) => startModelPlacement(entry, 'drag')}
-            activeModelId={modelPlacement?.source.entryId}
-            disabled={rigLoading || !!modelPlacement?.point}
-            onClose={() => closeFrame('model')}
-          />
-        )}
-        {frameOpen.path && (
-          <AssetLibraryPanel
-            kind="path"
-            onPlacePreset={(preset: PathPreset) => placePresetPath(preset)}
-            onDragStartPreset={(preset: PathPreset) => setPresetDrag(preset)}
-            onClose={() => closeFrame('path')}
-          />
-        )}
-        {frameOpen.pose && (
-          <AssetLibraryPanel
-            kind="pose"
-            onApplyPose={applyPose}
-            onSavePose={onSavePose}
-            canSavePose={canSavePose}
-            applyDisabled={!canApplyPose}
-            disabled={rigLoading}
-            filterRig={selectedRig}
-            poseStatus={poseStatus}
-            poseKeyframeCount={poseKeyframeCount}
-            onWritePoseKeyframe={onWritePoseKeyframe}
-            onClearPose={onClearPose}
-            onClose={() => closeFrame('pose')}
-          />
-        )}
-        {frameOpen.animation && (
-          <AssetLibraryPanel
-            kind="animation"
-            onApplyAnimation={applyAnimation}
-            applyDisabled={!canApplyAnimation}
-            disabled={rigLoading}
-            filterRig={selectedRig}
-            onClose={() => closeFrame('animation')}
-          />
-        )}
-        {objectMenu && (
-          <CanvasContextMenu
-            position={{x: objectMenu.x, y: objectMenu.y}}
-            items={buildObjectMenuItems(
-              {
-                mode: gizmoMode,
-                onSelectMode: setGizmoMode,
-                onDelete: () => {
-                  deletePlacement(sheet, objectMenu.key)
-                  afterSceneObjectDeleted('model', objectMenu.key)
-                },
-                // 库来源模型才有姿势/动作可套(本地遗留放置体没有库 id);
-                // 骨架不匹配的置灰由框体自己兜
-                ...(readPlacementEntries(sheet).find(
-                  (e) => e.key === objectMenu.key,
-                )?.libraryEntryId !== undefined
-                  ? {
-                      onChangePose: () => openFrame('pose'),
-                      onPlayAnimation: () => openFrame('animation'),
-                    }
-                  : {}),
-                // 摆姿势:有骨骼就显示;映射不出人形关键骨的置灰带原因
-                // (独立于 libraryEntryId:本地人形模型也能摆)
-                ...(() => {
-                  const inst = selectedPlacement
-                    ? getPlacementInstanceForObject(selectedPlacement)
-                    : undefined
-                  const entry = selectedPlacement
-                    ? getPlacementEntryForObject(selectedPlacement)
-                    : undefined
-                  if (
-                    !selectedPlacement ||
-                    !inst ||
-                    !entry ||
-                    entry.key !== objectMenu.key
-                  )
-                    return {}
-                  if (collectBoneNames(inst.instance).length === 0) return {}
-                  const supported = resolveControlSpec(inst.instance) !== null
-                  return {
-                    onAddAnimationTrack:
-                      parseAnimationTracks(
-                        val(selectedPlacement.props.animationTracks) as string,
-                      ).kind === 'legacy'
-                        ? () => {
-                            addAnimationTrack(selectedPlacement)
-                            revealAdditionalSequenceRows(selectedPlacement)
-                          }
-                        : undefined,
-                    onPoseMode: () => enterPoseSession(objectMenu.key),
-                    poseModeEnabled: supported,
-                    poseModeHint: t('pg.menu.poseModeUnsupported'),
-                    // 清除姿势(删轨道+回 T 姿势):有骨骼的模型都可能有
-                    // 姿势值/轨道;对无姿势者点击=空事务,saaz 不入栈
-                    onClearPose,
-                  }
-                })(),
-              },
-              t,
+            {!shotView && activeCamera && pipVisible && (
+              <div
+                className="cs-preview-frame"
+                data-manga={isManga ? '' : undefined}
+                style={{right: pipRight, bottom: pipBottom}}
+              >
+                {/* 左上角:相机选择器(hover 到画中画才显示,点选 = 设为活动相机) */}
+                <PipCameraSelector
+                  cameras={cameras}
+                  activeKey={activeCamera.cameraKey}
+                  onSelect={setActiveCameraKey}
+                  visible={pipHovered}
+                />
+              </div>
             )}
-            onClose={closeObjectMenu}
-          />
-        )}
-        {pathMenu && (
-          <CanvasContextMenu
-            position={{x: pathMenu.x, y: pathMenu.y}}
-            items={buildPathMenuItems(
-              {
-                metaKey: pathMenu.metaKey,
-                editing: editingPath === pathMenu.metaKey,
-                onToggleEdit: () => {
-                  if (editingPath === pathMenu.metaKey) {
-                    exitPathEdit()
-                  } else {
-                    enterPathEdit(pathMenu.metaKey)
-                  }
-                },
-                // 有活动相机且它没绑这条时才出「绑定到活动相机」
-                onBindToActiveCamera: (() => {
-                  const cam = activeCamera
-                    ? shotRefsMapRef.current.get(activeCamera.cameraKey)?.camera
-                        .current
-                    : undefined
-                  if (!cam) return undefined
-                  if (val(cam.props.pathKey) === pathMenu.metaKey)
-                    return undefined
-                  return () => bindPathToActiveCamera(pathMenu.metaKey)
-                })(),
-                onDelete: () => removePath(pathMenu.metaKey),
-              },
-              t,
+            {(modelPlacement || presetDrag) && (
+              <div role="status" className="cs-placement-status">
+                {modelPlacement?.point
+                  ? t('pg.placement.loading', {name: modelPlacement.label})
+                  : modelPlacement?.mode === 'click'
+                    ? t('pg.placement.click', {name: modelPlacement.label})
+                    : t('pg.placement.drag')}
+              </div>
             )}
-            onClose={closePathMenu}
-          />
-        )}
-        {cameraMenu && (
-          <CanvasContextMenu
-            position={cameraMenu}
-            items={buildCameraMenuItems(
-              {
-                // 查看此镜头 = 设为活动 + 进镜头视角
-                onViewShot: () => {
-                  setActiveCameraKey(cameraMenu.cameraKey)
-                  setShotView(true)
-                },
-                onDeleteCamera: () => {
-                  const entry = cameras.find(
-                    (e) => e.cameraKey === cameraMenu.cameraKey,
-                  )
-                  if (entry) deleteCamera(entry)
-                },
-              },
-              t,
+            {shotView && (
+              <div className="cs-shot-view-status">
+                镜头视角 · Esc 返回导演视角
+              </div>
             )}
-            onClose={closeCameraMenu}
-          />
+            {!readOnly && frameOpen.model && (
+              <ModelPickerSlot
+                projectId={sheet.address.projectId}
+                onPlaceModel={(entry) => startModelPlacement(entry, 'click')}
+                onDragStartModel={(entry) => startModelPlacement(entry, 'drag')}
+                onImport={flows.importModel}
+                activeModelId={modelPlacement?.source.entryId}
+                disabled={rigLoading || !!modelPlacement?.point}
+                onClose={() => closeFrame('model')}
+              />
+            )}
+            {!readOnly && frameOpen.path && (
+              <AssetLibraryPanel
+                projectId={sheet.address.projectId}
+                kind="path"
+                onPlacePreset={(preset: PathPreset) => placePresetPath(preset)}
+                onDragStartPreset={(preset: PathPreset) => {
+                  if (userCanEdit()) setPresetDrag(preset)
+                }}
+                onClose={() => closeFrame('path')}
+              />
+            )}
+            {!readOnly && frameOpen.pose && (
+              <AssetLibraryPanel
+                projectId={sheet.address.projectId}
+                kind="pose"
+                onApplyPose={applyPose}
+                onSavePose={onSavePose}
+                canSavePose={canSavePose}
+                applyDisabled={!canApplyPose}
+                disabled={rigLoading}
+                filterRig={selectedRig}
+                poseStatus={poseStatus}
+                poseKeyframeCount={poseKeyframeCount}
+                onWritePoseKeyframe={onWritePoseKeyframe}
+                onClearPose={onClearPose}
+                onClose={() => closeFrame('pose')}
+              />
+            )}
+            {!readOnly && frameOpen.animation && (
+              <AssetLibraryPanel
+                projectId={sheet.address.projectId}
+                kind="animation"
+                onApplyAnimation={applyAnimation}
+                applyDisabled={!canApplyAnimation}
+                disabled={rigLoading}
+                filterRig={selectedRig}
+                onClose={() => closeFrame('animation')}
+              />
+            )}
+            {!readOnly && objectMenu && (
+              <CanvasContextMenu
+                position={{x: objectMenu.x, y: objectMenu.y}}
+                items={buildObjectMenuItems(
+                  {
+                    mode: gizmoMode,
+                    onSelectMode: setGizmoMode,
+                    onDelete: () => {
+                      if (!userCanEdit()) return
+                      deletePlacement(sheet, objectMenu.key)
+                      afterSceneObjectDeleted('model', objectMenu.key)
+                    },
+                    // 库来源模型才有姿势/动作可套(本地遗留放置体没有库 id);
+                    // 骨架不匹配的置灰由框体自己兜
+                    ...(readPlacementEntries(sheet).find(
+                      (e) => e.key === objectMenu.key,
+                    )?.libraryEntryId !== undefined
+                      ? {
+                          onChangePose: () => openFrame('pose'),
+                          onPlayAnimation: () => openFrame('animation'),
+                        }
+                      : {}),
+                    // 摆姿势:有骨骼就显示;映射不出人形关键骨的置灰带原因
+                    // (独立于 libraryEntryId:本地人形模型也能摆)
+                    ...(() => {
+                      const inst = selectedPlacement
+                        ? getPlacementInstanceForObject(selectedPlacement)
+                        : undefined
+                      const entry = selectedPlacement
+                        ? getPlacementEntryForObject(selectedPlacement)
+                        : undefined
+                      if (
+                        !selectedPlacement ||
+                        !inst ||
+                        !entry ||
+                        entry.key !== objectMenu.key
+                      )
+                        return {}
+                      if (collectBoneNames(inst.instance).length === 0)
+                        return {}
+                      const supported =
+                        resolveControlSpec(inst.instance) !== null
+                      return {
+                        onAddAnimationTrack:
+                          parseAnimationTracks(
+                            val(
+                              selectedPlacement.props.animationTracks,
+                            ) as string,
+                          ).kind === 'legacy'
+                            ? () => {
+                                if (!userCanEdit()) return
+                                addAnimationTrack(selectedPlacement)
+                                revealAdditionalSequenceRows(selectedPlacement)
+                              }
+                            : undefined,
+                        onPoseMode: () => {
+                          if (userCanEdit()) enterPoseSession(objectMenu.key)
+                        },
+                        poseModeEnabled: supported,
+                        poseModeHint: t('pg.menu.poseModeUnsupported'),
+                        // 清除姿势(删轨道+回 T 姿势):有骨骼的模型都可能有
+                        // 姿势值/轨道;对无姿势者点击=空事务,saaz 不入栈
+                        onClearPose,
+                      }
+                    })(),
+                  },
+                  t,
+                )}
+                onClose={closeObjectMenu}
+              />
+            )}
+            {!readOnly && pathMenu && (
+              <CanvasContextMenu
+                position={{x: pathMenu.x, y: pathMenu.y}}
+                items={buildPathMenuItems(
+                  {
+                    metaKey: pathMenu.metaKey,
+                    editing: editingPath === pathMenu.metaKey,
+                    onToggleEdit: () => {
+                      if (!userCanEdit()) return
+                      if (editingPath === pathMenu.metaKey) {
+                        exitPathEdit()
+                      } else {
+                        enterPathEdit(pathMenu.metaKey)
+                      }
+                    },
+                    // 有活动相机且它没绑这条时才出「绑定到活动相机」
+                    onBindToActiveCamera: (() => {
+                      const cam = activeCamera
+                        ? shotRefsMapRef.current.get(activeCamera.cameraKey)
+                            ?.camera.current
+                        : undefined
+                      if (!cam) return undefined
+                      if (val(cam.props.pathKey) === pathMenu.metaKey)
+                        return undefined
+                      return () => bindPathToActiveCamera(pathMenu.metaKey)
+                    })(),
+                    onDelete: () => removePath(pathMenu.metaKey),
+                  },
+                  t,
+                )}
+                onClose={closePathMenu}
+              />
+            )}
+            {cameraMenu && (
+              <CanvasContextMenu
+                position={cameraMenu}
+                items={buildCameraMenuItems(
+                  {
+                    // 查看此镜头 = 设为活动 + 进镜头视角
+                    onViewShot: () => {
+                      setActiveCameraKey(cameraMenu.cameraKey)
+                      setShotView(true)
+                    },
+                    onDeleteCamera: readOnly
+                      ? undefined
+                      : () => {
+                          const entry = cameras.find(
+                            (e) => e.cameraKey === cameraMenu.cameraKey,
+                          )
+                          if (entry) deleteCamera(entry)
+                        },
+                  },
+                  t,
+                )}
+                onClose={closeCameraMenu}
+              />
+            )}
+            {!readOnly && anchorMenu && (
+              <CanvasContextMenu
+                position={{x: anchorMenu.x, y: anchorMenu.y}}
+                items={buildAnchorMenuItems({
+                  onDeleteAnchor: () => {
+                    if (!userCanEdit()) return
+                    // 真删:forgetObject 按地址清持久数据(静态覆盖/时间轴
+                    // 轨道,不要求挂载句柄)+ 子锚点解绑定格折进同一事务;
+                    // 会话清理走共用实现
+                    removeAnchor(
+                      sheet,
+                      anchorMenu.key,
+                      collectAnchorChildResets(sheet, anchorMenu.key),
+                    )
+                    afterSceneObjectDeleted('anchor', anchorMenu.key)
+                  },
+                })}
+                onClose={closeAnchorMenu}
+              />
+            )}
+            {!readOnly && editingPath && !shotView && (
+              <PathEditBar
+                hasSelection={
+                  !!selectedPathPoint &&
+                  selectedPathPoint.metaKey === editingPath
+                }
+                onAddPoint={() => {
+                  if (editingPath && userCanEdit())
+                    addPathPoint(sheet, editingPath, undefined)
+                }}
+                onDeleteSelected={deleteSelectedPathPoint}
+              />
+            )}
+            {!readOnly &&
+              editingPath &&
+              selectedPathPoint &&
+              selectedPathPoint.metaKey === editingPath &&
+              !shotView && (
+                <PathPointEditor
+                  sheet={sheet}
+                  metaKey={editingPath}
+                  pointKey={selectedPathPoint.key}
+                  onPinAtPlayhead={pinPathPointAtPlayhead}
+                  progressKeyframes={progressKeyframes}
+                />
+              )}
+          </>
         )}
-        {anchorMenu && (
-          <CanvasContextMenu
-            position={{x: anchorMenu.x, y: anchorMenu.y}}
-            items={buildAnchorMenuItems({
-              onDeleteAnchor: () => {
-                // 真删:forgetObject 按地址清持久数据(静态覆盖/时间轴
-                // 轨道,不要求挂载句柄)+ 子锚点解绑定格折进同一事务;
-                // 会话清理走共用实现
-                removeAnchor(
-                  sheet,
-                  anchorMenu.key,
-                  collectAnchorChildResets(sheet, anchorMenu.key),
-                )
-                afterSceneObjectDeleted('anchor', anchorMenu.key)
-              },
-            })}
-            onClose={closeAnchorMenu}
-          />
-        )}
-        {editingPath && !shotView && (
-          <PathEditBar
-            hasSelection={
-              !!selectedPathPoint && selectedPathPoint.metaKey === editingPath
-            }
-            onAddPoint={() => {
-              if (editingPath) addPathPoint(sheet, editingPath, undefined)
-            }}
-            onDeleteSelected={deleteSelectedPathPoint}
-          />
-        )}
-        {editingPath &&
-          selectedPathPoint &&
-          selectedPathPoint.metaKey === editingPath &&
-          !shotView && (
-            <PathPointEditor
-              sheet={sheet}
-              metaKey={editingPath}
-              pointKey={selectedPathPoint.key}
-              onPinAtPlayhead={pinPathPointAtPlayhead}
-              progressKeyframes={progressKeyframes}
-            />
-          )}
         <Canvas
-          dpr={[1.5, 2]}
+          dpr={captureOnly ? 1 : [1.5, 2]}
           linear
           shadows="percentage"
           gl={{preserveDrawingBuffer: true}}
           frameloop="demand"
           // 点到空处取消选中,gizmo 随之消失;放置模式下点空处是确认落点,不动选中
           onPointerMissed={() => {
+            if (captureOnly) return
             if (!placing && !getPoseSession()) getStudioSync()?.setSelection([])
             // 控制点也取消选中,但路径编辑模式保持(编辑态是"粘"的)
             setSelectedPathPoint(null)
           }}
         >
           <SheetProvider sheet={sheet}>
-            <ExportRenderContextBridge />
-            <HostFlowsDropPointCapture />
-            <MainOrbitControls
-              targetRef={cameraTargetRef}
-              cameraObjRef={cameraObjRef}
-              targetObjRef={targetObjRef}
-              enabled={!shotView}
+            <ExportRenderContextBridge
+              isolated={captureOnly}
+              ready={!captureOnly || firstScreenReady}
+              onReady={captureOnly ? setCaptureRendererReady : undefined}
             />
-            {!shotView && isManga && (
+            {!captureOnly && <HostFlowsDropPointCapture />}
+            {!captureOnly && directorCamera && (
+              <MainOrbitControls
+                camera={directorCamera}
+                target={director.target}
+                enabled={!shotView}
+              />
+            )}
+            {!captureOnly && !shotView && isManga && (
               <MangaViewportFrame mode={renderMode} options={mangaOptions} />
             )}
-            {!shotView && (
-              <GizmoNav
-                cameraObjRef={cameraObjRef}
-                renderPriority={isManga ? 1.25 : 1}
-                layout={gizmo}
-              />
+            {!captureOnly && !shotView && (
+              <GizmoNav renderPriority={isManga ? 1.25 : 1} layout={gizmo} />
             )}
             <ExitPathEditOnEmptyClick
               isEditing={isPathEditing}
@@ -2342,7 +2321,9 @@ export function CameraScene({
               <ShotCamera
                 key={entry.cameraKey}
                 cameraKey={entry.cameraKey}
-                isActive={entry.cameraKey === activeCamera?.cameraKey}
+                isActive={
+                  !captureOnly && entry.cameraKey === activeCamera?.cameraKey
+                }
                 shotView={shotView}
                 pipVisible={pipVisible}
                 pipBottom={pipBottom}
@@ -2403,26 +2384,14 @@ export function CameraScene({
               shadow-camera-bottom={-30}
               shadow-camera-far={80}
             />
-            <PerspectiveCamera
-              theatreKey="Camera / Camera"
-              objRef={cameraObjRef}
-              hideFromOutline
-              makeDefault={!shotView}
-              position={DIRECTOR_HOME_CAMERA_POSITION}
-              fov={75}
-              lookAt={cameraTargetRef}
-            />
-            <e.mesh
-              ref={cameraTargetRef}
-              theatreKey="Camera / Target"
-              objRef={targetObjRef}
-              hideFromOutline
-              position={DIRECTOR_HOME_TARGET_POSITION}
-              visible="editor"
-            >
-              <boxGeometry attach="geometry" />
-              <meshPhongMaterial attach="material" color="red" />
-            </e.mesh>
+            {!captureOnly && (
+              <PerspectiveCamera
+                ref={setDirectorCamera}
+                makeDefault={!shotView}
+                position={director.position}
+                fov={75}
+              />
+            )}
             {includeDemoModel && (
               <Suspense fallback={null}>
                 <InitialLoadProbe gateKey={SCENE_MODEL_GATE_KEY}>
@@ -2454,8 +2423,11 @@ export function CameraScene({
               selectLocked={!!placing}
               onObjectMenu={(key, x, y) => setObjectMenu({key, x, y})}
             />
-            <SelectionGizmo hidden={!!placing || shotView} mode={gizmoMode} />
-            {presetDrag && (
+            <SelectionGizmo
+              hidden={readOnly || !!placing || shotView}
+              mode={gizmoMode}
+            />
+            {!readOnly && presetDrag && (
               <PathPresetDropRig
                 heightY={pathPresetHeight()}
                 onConfirm={(p) => {
@@ -2465,13 +2437,13 @@ export function CameraScene({
                 onCancel={() => setPresetDrag(null)}
               />
             )}
-            <GroundGrid />
+            {!captureOnly && <GroundGrid />}
           </SheetProvider>
         </Canvas>
         {/* 首屏遮罩(firstScreenGate 机制):工程就绪 + 首批模型落定前盖住
           全场,避免顶栏/轴向控制器等同步部件先蹦出来的参差开场;落定后
           淡出卸载,之后不再遮盖(后续放置走各自的加载态) */}
-        {!coverGone && (
+        {!captureOnly && !coverGone && (
           <div
             aria-hidden
             className="cs-first-screen"
@@ -2589,7 +2561,15 @@ function HostFlowsDropPointCapture() {
  * 把 R3F 的 renderer/scene/camera 暴露给 Previs 导出核心。
  * 导出核心只拿 Three 对象与手动推进函数,不查询 DOM canvas。
  */
-function ExportRenderContextBridge() {
+function ExportRenderContextBridge({
+  isolated,
+  ready,
+  onReady,
+}: {
+  isolated: boolean
+  ready: boolean
+  onReady?: (ready: boolean) => void
+}) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const setFrameloop = useThree((s) => s.setFrameloop)
@@ -2599,26 +2579,38 @@ function ExportRenderContextBridge() {
   // 切到 never 再恢复,渲染闭包里的旧值会让下一次导出漏切循环。
   const store = useStore()
 
-  useEffect(
-    () =>
-      registerExportRenderContext({
-        renderer: gl,
-        scene,
-        getCamera: (cameraKey) =>
-          (getShotCameraObjects().get(cameraKey) as
-            | PerspectiveCameraImpl
-            | undefined) ?? null,
-        getCanvasSize: () => {
-          const size = gl.getDrawingBufferSize(new Vector2())
-          return {width: size.x, height: size.y}
-        },
-        getFrameloop: () => store.getState().frameloop as FrameloopMode,
-        setFrameloop,
-        advance: (timestampMs) => advance(timestampMs, false),
-        invalidate,
-      }),
-    [advance, gl, invalidate, scene, setFrameloop, store],
-  )
+  useEffect(() => {
+    if (!ready) return
+    const unregister = registerExportRenderContext({
+      isolated,
+      renderer: gl,
+      scene,
+      getCamera: (cameraKey) =>
+        (getShotCameraObjects().get(cameraKey) as
+          | PerspectiveCameraImpl
+          | undefined) ?? null,
+      getCanvasSize: () => {
+        const size = gl.getDrawingBufferSize(new Vector2())
+        return {width: size.x, height: size.y}
+      },
+      getFrameloop: () => store.getState().frameloop as FrameloopMode,
+      setFrameloop,
+      advance: (timestampMs) => advance(timestampMs, false),
+      invalidate,
+    })
+    onReady?.(true)
+    return unregister
+  }, [
+    advance,
+    gl,
+    invalidate,
+    isolated,
+    onReady,
+    ready,
+    scene,
+    setFrameloop,
+    store,
+  ])
   return null
 }
 

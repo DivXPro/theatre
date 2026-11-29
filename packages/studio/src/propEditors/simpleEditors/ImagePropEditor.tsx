@@ -1,9 +1,9 @@
 import type {PropTypeConfig_Image} from '@dreamerbird/core/types/public'
-import type {$FixMe} from '@dreamerbird/core/types/public'
 import {Trash} from '@dreamerbird/studio/uiComponents/icons'
-import React, {useCallback, useEffect} from 'react'
+import React, {useEffect} from 'react'
 import styled, {css} from 'styled-components'
 import type {ISimplePropEditorReactProps} from './ISimplePropEditorReactProps'
+import {useAssetInput} from './useAssetInput'
 
 const Container = styled.div<{$empty: boolean}>`
   display: flex;
@@ -99,12 +99,14 @@ const DeleteButton = styled.button`
 `
 
 function ImagePropEditor({
-  propConfig,
   editingTools,
   value,
   autoFocus,
+  obj,
+  readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_Image>) {
   const [previewUrl, setPreviewUrl] = React.useState<string>()
+  const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
 
   useEffect(() => {
     if (value) {
@@ -114,23 +116,11 @@ function ImagePropEditor({
     }
   }, [value])
 
-  const onChange = useCallback(
-    async (event: React.ChangeEvent<$FixMe>) => {
-      const file = event.target.files[0]
-      editingTools.permanentlySetValue({type: 'image', id: undefined})
-      const imageId = await editingTools.createAsset(file)
-
-      if (!imageId) {
-        editingTools.permanentlySetValue(value)
-      } else {
-        editingTools.permanentlySetValue({
-          type: 'image',
-          id: imageId,
-        })
-      }
-      event.target.value = null
-    },
-    [editingTools, value],
+  const upload = useAssetInput(
+    obj?.address.projectId,
+    readOnly,
+    editingTools.createAsset,
+    (id) => editingTools.permanentlySetValue({type: 'image', id}),
   )
 
   const empty = !value?.id
@@ -145,14 +135,14 @@ function ImagePropEditor({
       >
         <Input
           type="file"
-          onChange={onChange}
+          {...upload}
           accept="image/*,.hdr"
           autoFocus={autoFocus}
         />
         {previewUrl ? <Preview src={previewUrl} /> : <AddImage />}
       </InputLabel>
 
-      {!empty && (
+      {!readOnly && !empty && (
         <DeleteButton
           title="Delete image"
           onClick={() => {

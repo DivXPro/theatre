@@ -113,6 +113,13 @@ jest.doMock('@dreamerbird/core/privateAPIs', () => ({
   }),
 }))
 jest.doMock('@dreamerbird/studio', () => ({__esModule: true}))
+jest.doMock('@dreamerbird/studio/camera-studio', () => ({
+  ...jest.requireActual('@dreamerbird/studio/camera-studio'),
+  getStudio: () => ({
+    ...studioBox,
+    _store: {subscribeToProjectState: () => unsubSpy},
+  }),
+}))
 jest.doMock('@dreamerbird/studio/propEditors/customPropEditors', () => ({
   __esModule: true,
   registerCustomPropEditor: jest.fn(),
@@ -610,6 +617,21 @@ const FACADE_COMMANDS: ReadonlyArray<{
     args: {mode: 'rotate'},
   },
   {path: 'project.exportState', command: 'project.exportState'},
+  {
+    path: 'exports.captureFrame',
+    command: 'exports.captureFrame',
+    args: {camera: {key: 'Cam 2'}, timeMs: 500},
+  },
+  {
+    path: 'exports.createCaptureTask',
+    command: 'exports.createCaptureTask',
+    args: {camera: {position: {x: 0, y: 1, z: 2}, target: {x: 0, y: 0, z: 0}}},
+  },
+  {
+    path: 'exports.releaseCaptureTask',
+    command: 'exports.releaseCaptureTask',
+    args: {taskId: 'capture-1'},
+  },
   {path: 'exports.captureStill', command: 'exports.captureStill'},
   {path: 'exports.startVideo', command: 'exports.startVideo'},
   {path: 'jobs.get', command: 'jobs.get', args: {jobId: 'job-1'}},

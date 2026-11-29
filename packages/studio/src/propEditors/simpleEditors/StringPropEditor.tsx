@@ -7,7 +7,10 @@ function StringPropEditor({
   editingTools,
   value,
   autoFocus,
+  obj,
+  readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_String>) {
+  const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
   return (
     <BasicStringInput
       value={value}
@@ -15,6 +18,8 @@ function StringPropEditor({
       discardTemporaryValue={editingTools.discardTemporaryValue}
       permanentlySetValue={editingTools.permanentlySetValue}
       autoFocus={autoFocus}
+      readOnly={readOnly}
+      projectId={obj?.address.projectId}
     />
   )
 }

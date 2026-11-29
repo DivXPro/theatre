@@ -1,7 +1,6 @@
 /**
- * camera-host-demo 的 Agent HTTP 桥接端到端验收配置(2026-10-19,Task 8,
- * spec §13.4):webServer 同时拉起 demo Vite 与测试桥接进程,测试经 Node
- * fetch 走纯 HTTP 驱动场景,不点页面 DOM。
+ * camera-host-demo 的 Agent HTTP 桥接、技能和接管端到端验收配置。
+ * webServer 同时拉起 demo Vite 与测试桥接进程。
  *
  * 端口固定(E2E 专用段,不与 playground 8082 / 桥接默认 43110 冲突):
  * demo 5199、bridge 43199。桥接 token 只是测试常量,经环境变量名传递
@@ -39,8 +38,7 @@ const repoRoot = path.resolve(__dirname, '../../..')
 
 const config: PlaywrightTestConfig = {
   testDir: '../src',
-  /* agent.e2e.ts(纯 HTTP 传输层)+ agent-skill.e2e.ts(SKILL CLI 端到端) */
-  testMatch: /agent(?:-skill)?\.e2e\.ts/,
+  testMatch: /(?:agent(?:-skill)?|takeover)\.e2e\.ts$/,
   /* 真实浏览器 + GLB 导入 + 视频录制:单用例上限放宽到 5 分钟 */
   timeout: 300_000,
   expect: {timeout: 15_000},

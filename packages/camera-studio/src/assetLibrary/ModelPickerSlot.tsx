@@ -13,25 +13,29 @@
  * 以只读目录并入聚合库,框体无论内置/宿主都能列到,无需挂载期触发。
  */
 import React from 'react'
+import type {ProjectId} from '@dreamerbird/core'
 import {getRegisteredPicker} from '../pickerRegistry'
 import {useLibraryEntries} from './library'
 import type {ModelEntry} from './types'
 import {useModelThumbUrl} from './useModelThumbUrl'
-import {importModelFile} from './importModelFile'
 import {AssetLibraryPanel} from './AssetLibraryPanel'
 import {modelPickerEntries} from './modelPickerEntries'
 
 export type ModelPickerSlotProps = {
+  projectId: ProjectId
   onPlaceModel: (entry: ModelEntry) => void
   onDragStartModel: (entry: ModelEntry) => void
+  onImport: (file: File) => Promise<ModelEntry>
   activeModelId?: string
   disabled?: boolean
   onClose: () => void
 }
 
 export function ModelPickerSlot({
+  projectId,
   onPlaceModel,
   onDragStartModel,
+  onImport,
   activeModelId,
   disabled,
   onClose,
@@ -49,13 +53,14 @@ export function ModelPickerSlot({
         getThumbUrl={getThumbUrl}
         onPlace={onPlaceModel}
         onDragStart={onDragStartModel}
-        onImport={importModelFile}
+        onImport={onImport}
         onClose={onClose}
       />
     )
   }
   return (
     <AssetLibraryPanel
+      projectId={projectId}
       kind="model"
       onPlaceModel={onPlaceModel}
       onDragStartModel={onDragStartModel}

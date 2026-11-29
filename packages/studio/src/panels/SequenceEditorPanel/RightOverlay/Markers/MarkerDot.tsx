@@ -171,17 +171,20 @@ const MarkerDotVisible: React.FC<IMarkerDotVisibleProps> = ({
     node: popoverNode,
     toggle: togglePopover,
     close: closePopover,
-  } = usePopover({debugName: 'MarkerPopover'}, () => {
-    return (
+  } = usePopover(
+    {debugName: 'MarkerPopover'},
+    (canEdit) => (
       <BasicPopover showPopoverEdgeTriangle={true}>
         <MarkerEditorPopover
           marker={marker}
           layoutP={layoutP}
           onRequestClose={closePopover}
+          canEdit={canEdit}
         />
       </BasicPopover>
-    )
-  })
+    ),
+    sheetAddress.projectId,
+  )
 
   return (
     <>
@@ -211,6 +214,7 @@ function useMarkerContextMenu(
   },
 ) {
   return useContextMenu(node, {
+    projectId: options.sheetAddress.projectId,
     items() {
       return [
         {
@@ -246,8 +250,9 @@ function useDragMarker(
     return {
       debugName: `MarkerDot/useDragMarker (${props.marker.id})`,
       onDragStart(_event) {
-        const markerAtStartOfDrag = propsRef.current.marker
-        const toUnitSpace = val(props.layoutP.scaledSpace.toUnitSpace)
+        const {layoutP, marker: markerAtStartOfDrag} = propsRef.current
+        const sequence = val(layoutP.sheet).getSequence()
+        const toUnitSpace = val(layoutP.scaledSpace.toUnitSpace)
         let tempTransaction: CommitOrDiscardOrRecapture | undefined
 
         snapToAll()
@@ -270,10 +275,9 @@ function useDragMarker(
             tempTransaction = getStudio()!.tempTransaction(({stateEditors}) => {
               stateEditors.studio.historic.projects.stateByProjectId.stateBySheetId.sequenceEditor.replaceMarkers(
                 {
-                  sheetAddress: val(props.layoutP.sheet.address),
+                  sheetAddress: sequence.address,
                   markers: [{...original, position: newPosition}],
-                  snappingFunction: val(props.layoutP.sheet).getSequence()
-                    .closestGridPosition,
+                  snappingFunction: sequence.closestGridPosition,
                 },
               )
             })
@@ -287,9 +291,12 @@ function useDragMarker(
         }
       },
     }
-  }, [])
+  }, [node, props.marker.id])
 
-  const [isDragging] = useDrag(node, useDragOpts)
+  const [isDragging] = useDrag(node, {
+    ...useDragOpts,
+    projectId: () => val(propsRef.current.layoutP.sheet.address.projectId),
+  })
 
   useLockFrameStampPosition(isDragging, props.marker.position)
   useCssCursorLock(

@@ -16,6 +16,7 @@ import {
 } from '@dreamerbird/studio/panels/OutlinePanel/outlineOps/stateOps'
 import {takePendingCollectionRename} from '@dreamerbird/studio/panels/OutlinePanel/outlineOps/pendingCollectionRename'
 import {collectionsOfSheet} from '@dreamerbird/studio/panels/OutlinePanel/outlineOps/collectOutlineMenuItems'
+import {getProjectUserEditing} from '@dreamerbird/studio/projectUserEditing'
 
 /**
  * 伪集合行:不是对象,不参与选区;右键 = 重命名(行内)/删除集合
@@ -34,13 +35,18 @@ export const CollectionItem: React.FC<{
     projectId,
     id: collection.id,
   })
-  const [editing, setEditing] = useState(false)
+  const [renameGuard, setRenameGuard] = useState<(() => boolean) | null>(null)
+  const startRename = () => {
+    const canRename = getProjectUserEditing(projectId).guard()
+    if (canRename()) setRenameGuard(() => canRename)
+  }
+  const cancelRename = () => setRenameGuard(null)
 
   // 新建集合后在此处直接进改名输入态:创建动作登记了待改名 id,
   // 认领即清,只生效一次
   useEffect(() => {
-    if (takePendingCollectionRename(collection.id)) setEditing(true)
-  }, [collection.id])
+    if (takePendingCollectionRename(projectId, collection.id)) startRename()
+  }, [collection.id, projectId])
 
   const allCollections =
     useVal(
@@ -66,7 +72,7 @@ export const CollectionItem: React.FC<{
         {
           type: 'normal',
           label: translate('outline.ctx.rename'),
-          callback: () => setEditing(true),
+          callback: startRename,
         },
         {type: 'separator'},
         {
@@ -76,6 +82,7 @@ export const CollectionItem: React.FC<{
         },
       ],
     }),
+    projectId,
   )
 
   return (
@@ -86,17 +93,23 @@ export const CollectionItem: React.FC<{
       selectionStatus="not-selectable"
       collapsed={collapsed}
       setIsCollapsed={setCollapsed}
-      rename={{
-        editing,
-        onSubmit: (name) => {
-          // 空白名保持现状:避免造出无名集合
-          const trimmed = name.trim()
-          if (trimmed !== '')
-            renameCollection(projectId, collection.id, trimmed)
-          setEditing(false)
-        },
-        onCancel: () => setEditing(false),
-      }}
+      rename={
+        renameGuard
+          ? {
+              projectId,
+              canSubmit: renameGuard,
+              onSubmit: (name) => {
+                // 空白名保持现状:避免造出无名集合
+                const trimmed = name.trim()
+                if (trimmed !== '' && renameGuard()) {
+                  renameCollection(projectId, collection.id, trimmed)
+                }
+                cancelRename()
+              },
+              onCancel: cancelRename,
+            }
+          : undefined
+      }
     >
       {members.map((object) => (
         <ObjectItem

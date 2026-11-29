@@ -84,4 +84,25 @@ describe('importModelFile', () => {
     expect(first.id).not.toBe(second.id)
     expect((await backend.listEntries('model')).length).toBe(2)
   })
+
+  it('checks permission after preparing files and before writing them', async () => {
+    const backend = memoryBackend()
+    const library = new Library({sources: [backend]})
+    let revoked = false
+    const deps = depsFor({'robot.fbx': {root: skinnedModel('hips')}})
+    const load = deps.load
+    deps.load = async (file) => {
+      revoked = true
+      return load(file)
+    }
+    const file = new File(['x'], 'robot.fbx')
+    const beforeWrite = () => {
+      if (revoked) throw new Error('Permission revoked while loading')
+    }
+
+    await expect(
+      importModelFile(file, library, deps, beforeWrite),
+    ).rejects.toThrow('Permission revoked while loading')
+    expect(await backend.listEntries('model')).toEqual([])
+  })
 })

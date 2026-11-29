@@ -70,6 +70,7 @@ export type ContextMenuProps = {
   clickPoint?: {clientX: number; clientY: number}
   onRequestClose: () => void
   closeOnPointerLeave?: boolean
+  canSelect?: () => boolean
 }
 
 export default function ContextMenu({
@@ -78,6 +79,7 @@ export default function ContextMenu({
   clickPoint,
   onRequestClose,
   closeOnPointerLeave = true,
+  canSelect,
 }: ContextMenuProps) {
   const trigger = useRef<HTMLSpanElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -129,6 +131,7 @@ export default function ContextMenu({
         ref={trigger}
         hidden
         aria-hidden="true"
+        data-studio-context-menu-trigger=""
         onContextMenu={(event) => event.stopPropagation()}
       />
       <ContextMenuPrimitive.Portal container={portalLayer}>
@@ -148,7 +151,9 @@ export default function ContextMenu({
               <ContextMenuItem
                 key={item.key ?? index}
                 disabled={item.enabled === false}
-                onClick={item.callback}
+                onClick={(event) => {
+                  if (!canSelect || canSelect()) item.callback?.(event)
+                }}
               >
                 <>{item.label}</>
               </ContextMenuItem>

@@ -6,6 +6,10 @@ import DeterminePropEditorForDetail from './DeterminePropEditorForDetail'
 import {useVal} from '@dreamerbird/react'
 import uniqueKeyForAnyObject from '@dreamerbird/utils/uniqueKeyForAnyObject'
 import styled from 'styled-components'
+import {
+  isProjectReadOnly,
+  useProjectReadOnly,
+} from '@dreamerbird/studio/projectUserEditing'
 
 const ActionButtonContainer = styled.div`
   display: flex;
@@ -41,6 +45,8 @@ const ObjectDetails: React.FC<{
   objects: [SheetObject]
 }> = ({objects}) => {
   const obj = objects[0]
+  const {projectId} = obj.address
+  const readOnly = useProjectReadOnly(projectId)
   const config = useVal(obj.template.configPointer)
   const actions = useVal(obj.template._temp_actionsPointer)
 
@@ -61,8 +67,9 @@ const ObjectDetails: React.FC<{
             return (
               <ActionButton
                 key={actionName}
+                disabled={readOnly}
                 onClick={() => {
-                  action(obj.publicApi)
+                  if (!isProjectReadOnly(projectId)) action(obj.publicApi)
                 }}
               >
                 {actionName}

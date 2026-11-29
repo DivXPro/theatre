@@ -63,6 +63,7 @@ function DetailSimplePropEditor<
         propConfig={propConfig}
         value={editingTools.value}
         obj={obj}
+        readOnly={editingTools.readOnly ?? false}
       />
     </SingleRowPropEditor>
   )

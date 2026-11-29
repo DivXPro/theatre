@@ -29,6 +29,7 @@ import usePresence, {
   PresenceFlag,
 } from '@dreamerbird/studio/uiComponents/usePresence'
 import {__private} from '@dreamerbird/core'
+import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 
 const {keyframeUtils} = __private
 
@@ -125,18 +126,22 @@ const SingleKeyframeDot: React.FC<ISingleKeyframeDotProps> = (props) => {
     node: inlineEditorPopover,
     toggle: toggleEditor,
     isOpen: isInlineEditorPopoverOpen,
-  } = useKeyframeInlineEditorPopover([
-    {
-      type: 'primitiveProp',
-      keyframe: props.keyframe,
-      pathToProp: props.leaf.pathToProp,
-      propConfig: props.leaf.propConf,
-      sheetObject: props.leaf.sheetObject,
-      trackId: props.leaf.trackId,
-    },
-  ])
+  } = useKeyframeInlineEditorPopover(
+    [
+      {
+        type: 'primitiveProp',
+        keyframe: props.keyframe,
+        pathToProp: props.leaf.pathToProp,
+        propConfig: props.leaf.propConf,
+        sheetObject: props.leaf.sheetObject,
+        trackId: props.leaf.trackId,
+      },
+    ],
+    props.leaf.sheetObject.address.projectId,
+  )
   const [isDragging] = useDragForSingleKeyframeDot(node, props, {
     onClickFromDrag(dragStartEvent) {
+      if (isProjectReadOnly(props.leaf.sheetObject.address.projectId)) return
       toggleEditor(dragStartEvent, ref.current!)
     },
   })
@@ -177,6 +182,7 @@ function useSingleKeyframeContextMenu(
   props: ISingleKeyframeDotProps,
 ) {
   return useContextMenu(target, {
+    projectId: props.leaf.sheetObject.address.projectId,
     displayName: 'Keyframe',
     items: () => {
       const copyableKeyframes = copyableKeyframesFromSelection(
@@ -210,6 +216,9 @@ function useSingleKeyframeContextMenu(
           label:
             props.selection !== undefined ? 'Delete (selection)' : 'Delete',
           callback: () => {
+            if (isProjectReadOnly(props.leaf.sheetObject.address.projectId)) {
+              return
+            }
             if (props.selection) {
               props.selection.delete()
             } else {
@@ -253,8 +262,12 @@ function useDragForSingleKeyframeDot(
   const useDragOpts = useMemo<DragOpts>(() => {
     return {
       debugName: 'KeyframeDot/useDragKeyframe',
+      projectId: props.leaf.sheetObject.address.projectId,
       onDragStart(event) {
         const props = propsRef.current
+        if (isProjectReadOnly(props.leaf.sheetObject.address.projectId)) {
+          return false
+        }
 
         const tracksByObject = val(
           getStudio()!.atomP.historic.coreByProject[
@@ -368,7 +381,7 @@ function useDragForSingleKeyframeDot(
         }
       },
     }
-  }, [onClickFromDrag])
+  }, [onClickFromDrag, props.leaf.sheetObject.address.projectId])
 
   const [isDragging] = useDrag(node, useDragOpts)
 

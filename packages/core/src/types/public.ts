@@ -1317,6 +1317,18 @@ export interface IStudioUI {
 
   setPanelVisibility(visibility: StudioPanelVisibility): void
 
+  /**
+   * Synchronously switches whether user-initiated Studio interactions may edit
+   * the given project. Programmatic transactions are unaffected.
+   */
+  setProjectReadOnly(projectId: string, readOnly: boolean): void
+
+  /**
+   * Whether user-initiated Studio interactions are currently locked for the
+   * given project.
+   */
+  isProjectReadOnly(projectId: string): boolean
+
   renderToolset(toolsetId: string, htmlNode: HTMLElement): () => void
 }
 

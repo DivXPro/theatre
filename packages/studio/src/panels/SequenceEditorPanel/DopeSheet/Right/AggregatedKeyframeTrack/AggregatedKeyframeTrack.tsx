@@ -41,6 +41,7 @@ import {
 } from '@dreamerbird/utils/pathToProp'
 import type {
   ObjectAddressKey,
+  ProjectId,
   SequenceTrackId,
 } from '@dreamerbird/core/types/public'
 import type Sequence from '@dreamerbird/core/sequences/Sequence'
@@ -57,6 +58,7 @@ import {
 import {collectAggregateSnapPositionsSheet} from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/Right/collectAggregateKeyframes'
 import type {BasicKeyframe} from '@dreamerbird/core/types/public'
 import type {ContextMenuItem} from '@dreamerbird/studio/uiComponents/chordial/chordialInternals'
+import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 
 const AggregatedKeyframeTrackContainer = styled.div`
   position: relative;
@@ -167,6 +169,9 @@ function AggregatedKeyframeTrack_memo(props: IAggregatedKeyframeTracksProps) {
 
   const [isDragging] = useDragForAggregateKeyframeDot(
     containerNode,
+    viewModel.type === 'sheet'
+      ? viewModel.sheet.address.projectId
+      : viewModel.sheetObject.address.projectId,
     (position) => {
       return keyframeEditorProps.find(
         (editorProp) => editorProp.position === position,
@@ -303,6 +308,7 @@ function useAggregatedKeyframeTrackContextMenu(
   return useContextMenu(node, {
     onOpen: debugOnOpen,
     displayName: 'Aggregate Keyframe Track',
+    projectId: val(props.layoutP.sheet.address.projectId),
     items: () => {
       const selectionKeyframes =
         pointerToPrism(
@@ -502,6 +508,7 @@ function pasteKeyframesToMultipleTracks(
   keyframes: KeyframeWithPathToPropFromCommonRoot[],
   sequence: Sequence,
 ) {
+  if (isProjectReadOnly(address.projectId)) return
   sequence.position = sequence.closestGridPosition(sequence.position)
   const keyframeOffset = earliestKeyframe(
     keyframes.map(({keyframe}) => keyframe),
@@ -534,6 +541,13 @@ function pasteKeyframesToSpecificTracks(
   }[],
   sequence: Sequence,
 ) {
+  if (
+    keyframesWithTracksToPlaceThemIn.some(({address}) =>
+      isProjectReadOnly(address.projectId),
+    )
+  ) {
+    return
+  }
   sequence.position = sequence.closestGridPosition(sequence.position)
   const keyframeOffset = earliestKeyframe(
     keyframesWithTracksToPlaceThemIn.map(({keyframe}) => keyframe),
@@ -572,6 +586,7 @@ function earliestKeyframe(keyframes: BasicKeyframe[]) {
 
 function useDragForAggregateKeyframeDot(
   containerNode: HTMLDivElement | null,
+  projectId: ProjectId,
   getPropsForPosition: (
     position: number,
   ) => IAggregateKeyframeEditorProps | undefined,
@@ -589,6 +604,7 @@ function useDragForAggregateKeyframeDot(
   const useDragOpts = useMemo<DragOpts>(() => {
     return {
       debugName: 'AggregateKeyframeDot/useDragKeyframe',
+      projectId,
       onDragStart(event) {
         logger._debug('onDragStart', {target: event.target})
         const positionToFind = Number((event.target as HTMLElement).dataset.pos)
@@ -607,6 +623,7 @@ function useDragForAggregateKeyframeDot(
           props.viewModel.type === 'sheet'
             ? props.viewModel.sheet.address
             : props.viewModel.sheetObject.address
+        if (isProjectReadOnly(address.projectId)) return false
 
         const tracksByObject = val(
           getStudio()!.atomP.historic.coreByProject[address.projectId]
@@ -657,6 +674,7 @@ function useDragForAggregateKeyframeDot(
               ...handlers,
               onClick: options.onClickFromDrag,
               onDragEnd: (...args) => {
+                frameStampLock(false, -1)
                 handlers.onDragEnd?.(...args)
                 snapToNone()
               },
@@ -710,7 +728,6 @@ function useDragForAggregateKeyframeDot(
               tempTransaction?.commit()
             } else {
               tempTransaction?.discard()
-              options.onClickFromDrag(event)
             }
 
             snapToNone()
@@ -721,7 +738,7 @@ function useDragForAggregateKeyframeDot(
         }
       },
     }
-  }, [getPropsForPosition, options.onClickFromDrag])
+  }, [getPropsForPosition, options.onClickFromDrag, projectId])
 
   const [isDragging] = useDrag(containerNode, useDragOpts)
 

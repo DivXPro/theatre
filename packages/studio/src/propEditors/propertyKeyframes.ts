@@ -6,6 +6,7 @@ import {Atom, getPointerParts} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
 import getStudio from '@dreamerbird/studio/getStudio'
 import {encodePathToProp} from '@dreamerbird/utils/pathToProp'
+import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 
 export const focusedProperty = new Atom<
   | {
@@ -19,6 +20,7 @@ export function togglePropertyKeyframe<T extends SerializablePrimitive>(
   obj: SheetObject,
   pointer: Pointer<T>,
 ): void {
+  if (isProjectReadOnly(obj.address.projectId)) return
   const sequence = obj.sheet.getSequence()
   const currentTime = sequence.position
   const snappedTime = sequence.closestGridPosition(currentTime)

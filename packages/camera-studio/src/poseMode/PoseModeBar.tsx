@@ -13,6 +13,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react'
 import {Html} from '@react-three/drei'
 import {useFrame} from '@react-three/fiber'
 import {ArrowClockwise, ArrowsOutCardinal} from '@phosphor-icons/react'
+import type {ProjectId} from '@dreamerbird/core'
 import {
   ToolbarIconButton,
   ToolbarSwitchSelectContainer,
@@ -22,6 +23,7 @@ import {suggestBoneMap} from '@dreamerbird/threeik'
 import type {Group, Object3D} from 'three'
 import {Vector3} from 'three'
 import {collectBoneNames} from '../assetLibrary/rig'
+import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {measureSkeletonScale} from './controlSpec'
 import {
   getPoseManipulatorMode,
@@ -53,9 +55,13 @@ const MODES = [
 
 export function PoseModeBar({
   instance,
+  projectId,
 }: {
   instance: Group
+  projectId?: ProjectId
 }): React.JSX.Element | null {
+  const editing = useProjectUserEditing(projectId)
+  const readOnly = useProjectReadOnly(editing)
   const anchorRef = useRef<Group>(null)
 
   // Head 是必映射骨(覆盖率不足根本进不了会话),查不到属防御分支:不挂小条
@@ -95,7 +101,7 @@ export function PoseModeBar({
     anchor.position.copy(tmpVec)
   })
 
-  if (!headBone) return null
+  if (!headBone || readOnly) return null
   return (
     <group ref={anchorRef}>
       {/* zIndexRange 压在顶栏(10)量级:高于画布、低于 studio 菜单/面板;
@@ -112,7 +118,9 @@ export function PoseModeBar({
                   : 'cs-tooltip-trigger'
               }
               disabled={!selModes[m]}
-              onClick={() => setPoseManipulatorMode(m)}
+              onClick={() => {
+                if (!editing.readOnly) setPoseManipulatorMode(m)
+              }}
             >
               <Icon size={16} />
               <span className="tip">

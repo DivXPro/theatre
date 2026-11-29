@@ -79,6 +79,14 @@ export default class TheatreStudio implements IStudio {
       getStudio().ui.setPanelVisibility(visibility)
     },
 
+    setProjectReadOnly(projectId: string, readOnly: boolean) {
+      getStudio().ui.setProjectReadOnly(projectId, readOnly)
+    },
+
+    isProjectReadOnly(projectId: string) {
+      return getStudio().ui.isProjectReadOnly(projectId)
+    },
+
     renderToolset(toolsetId: string, htmlNode: HTMLElement) {
       return getStudio().ui.renderToolset(toolsetId, htmlNode)
     },

@@ -190,6 +190,7 @@ function VectorComponentEditor<TPropTypeConfig extends PropTypeConfig_Number>({
         editingTools={editingTools}
         propConfig={propConfig}
         value={editingTools.value}
+        obj={obj}
       />
     </PropertyKeyframeField>
   )
@@ -275,7 +276,7 @@ function DetailCompoundPropEditor<
       '.',
     )
     return {title, items: tools.contextMenuItems}
-  })
+  }, obj.address.projectId)
 
   const renderSub = ([key, config]: (typeof allSubs)[number]) => (
     <DeterminePropEditorForDetail

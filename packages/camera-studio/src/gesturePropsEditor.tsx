@@ -32,6 +32,11 @@ import {poseEntryName} from './poseNames'
 import {serializeLibPose} from './poseMode/poseValue'
 import {PosePickerFrame} from './poseMode/PosePickerFrame'
 import {getUiConfig} from './uiConfig'
+import {
+  useProjectReadOnly,
+  useProjectUserEditing,
+  useUserEditDialog,
+} from './projectUserEditing'
 
 type EditorProps = ISimplePropEditorReactProps<PropTypeConfig_AllSimples>
 
@@ -44,14 +49,16 @@ export function GesturePropEditor({
   const {t} = useI18n()
   const poseEntries = useLibraryEntries('pose') as PoseEntry[]
   // 内置手势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
-  const [pickerOpen, setPickerOpen] = useState(false)
+  const editing = useProjectUserEditing(obj?.address?.projectId)
+  const readOnly = useProjectReadOnly(editing)
+  const picker = useUserEditDialog(editing)
   // 停靠框打开期间持父弹框锁(时间轴帧弹框嵌套场景,同 PosePropEditor)
   const parentPopoverLock = useContext(PopoverAutoCloseLock)
   useEffect(() => {
-    if (!pickerOpen) return
+    if (!picker.open) return
     const held = parentPopoverLock.takeFocus()
     return () => held.releaseFocus()
-  }, [pickerOpen, parentPopoverLock])
+  }, [picker.open, parentPopoverLock])
   // 编辑器所属对象的骨架族(obj → placement → 模型库条目),过滤异族手势
   const [rig, setRig] = useState<string | undefined>(undefined)
   useEffect(() => {
@@ -105,6 +112,7 @@ export function GesturePropEditor({
 
   // 选后不关框(2026-10-05 与用户对齐,同姿势框):可连续换手势看效果
   const handlePick = (key: string): void => {
+    if (!picker.canApply()) return
     editingTools.permanentlySetValue(
       key === 'none' ? '' : serializeLibPose(key.slice(4)),
     )
@@ -117,12 +125,14 @@ export function GesturePropEditor({
           side === 'left' ? 'GesturePropValueL' : 'GesturePropValueR'
         }
         title={display}
-        onClick={() => setPickerOpen(true)}
+        aria-disabled={readOnly}
+        onClick={picker.show}
         className="cs-pose-value"
       >
         {display}
       </div>
-      {pickerOpen &&
+      {picker.open &&
+        !readOnly &&
         createPortal(
           <PosePickerFrame
             options={options}
@@ -133,7 +143,7 @@ export function GesturePropEditor({
                 : 'pg.gesture.selectorTitleR',
             )}
             onPick={handlePick}
-            onClose={() => setPickerOpen(false)}
+            onClose={picker.close}
           />,
           // 宿主可配 portal 容器(ui.portalContainer),缺省挂 document.body
           getUiConfig().portalContainer ?? document.body,

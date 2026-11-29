@@ -8,6 +8,7 @@ import type {IProject, ISheet, IStudio} from '@dreamerbird/core'
 import {getCoreTicker} from '@dreamerbird/core/camera-studio'
 import {AgentApiError} from './errors'
 import {AgentJobManager} from './jobs'
+import type {CaptureTask} from './runtime/frameCaptureRuntime'
 import type {Library} from '../assetLibrary/library'
 import {rejectAllPlacements} from './runtime/placementLifecycle'
 import {
@@ -75,6 +76,7 @@ export type AgentRuntime = {
   readonly library: Library
   readonly getStudio: () => IStudio | undefined
   readonly jobs: AgentJobManager
+  readonly captureTasks: Map<string, CaptureTask>
   subscribeHistoric(listener: () => void): () => void
   /** 当前会话的 historic revision,从 1 开始 */
   readonly revision: number
@@ -114,6 +116,7 @@ type RuntimeCore = {
   readonly library: Library
   readonly getStudio: () => IStudio | undefined
   readonly jobs: AgentJobManager
+  readonly captureTasks: Map<string, CaptureTask>
   disposed: boolean
   revision: number
   currentGeneration: Generation
@@ -193,6 +196,7 @@ function makeRuntime(core: RuntimeCore, generation: Generation): AgentRuntime {
     library: core.library,
     getStudio: core.getStudio,
     jobs: core.jobs,
+    captureTasks: core.captureTasks,
     subscribeHistoric: core.subscribeHistoric,
     get revision() {
       return core.revision
@@ -290,6 +294,7 @@ function makeRuntime(core: RuntimeCore, generation: Generation): AgentRuntime {
       rejectAllPlacements(disposedError)
       rejectAllCameraMounts(disposedError)
       rejectAllAnchorMounts(disposedError)
+      core.captureTasks.clear()
       core.jobs.dispose()
       for (const gen of core.generations) {
         gen.superseded = true
@@ -310,6 +315,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     library: deps.library,
     getStudio: deps.getStudio,
     jobs: new AgentJobManager(),
+    captureTasks: new Map(),
     disposed: false,
     revision: 1,
     currentGeneration: first,

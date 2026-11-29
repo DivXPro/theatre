@@ -2,7 +2,7 @@ import React from 'react'
 import usePopover from '@dreamerbird/studio/uiComponents/Popover/usePopover'
 import BasicPopover from '@dreamerbird/studio/uiComponents/Popover/BasicPopover'
 import {DeterminePropEditorForKeyframeTree} from './DeterminePropEditorForSingleKeyframe'
-import type {SequenceTrackId} from '@dreamerbird/core/types/public'
+import type {ProjectId, SequenceTrackId} from '@dreamerbird/core/types/public'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {
   PropTypeConfig_AllSimples,
@@ -16,21 +16,24 @@ import type {PathToProp} from '@dreamerbird/utils/pathToProp'
 /** The editor that pops up when directly clicking a Keyframe. */
 export function useKeyframeInlineEditorPopover(
   props: EditingOptionsTree[] | null,
+  projectId: ProjectId,
 ) {
-  return usePopover({debugName: 'useKeyframeInlineEditorPopover'}, () => (
-    <BasicPopover showPopoverEdgeTriangle>
-      {!Array.isArray(props)
-        ? undefined
-        : props.map((prop, i) => (
-            <DeterminePropEditorForKeyframeTree
-              key={i}
-              {...prop}
-              autoFocusInput={i === 0}
-              indent={0}
-            />
-          ))}
-    </BasicPopover>
-  ))
+  return usePopover(
+    {debugName: 'useKeyframeInlineEditorPopover'},
+    () => (
+      <BasicPopover showPopoverEdgeTriangle>
+        {props?.map((prop, index) => (
+          <DeterminePropEditorForKeyframeTree
+            key={index}
+            {...prop}
+            autoFocusInput={index === 0}
+            indent={0}
+          />
+        ))}
+      </BasicPopover>
+    ),
+    projectId,
+  )
 }
 
 export type EditingOptionsTree =

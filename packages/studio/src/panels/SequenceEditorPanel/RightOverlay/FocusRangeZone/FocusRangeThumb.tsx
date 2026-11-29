@@ -248,7 +248,10 @@ const FocusRangeThumb: React.FC<{
     }
   }, [layoutP])
 
-  const [isDragging] = useDrag(hitZoneNode, gestureHandlers)
+  const [isDragging] = useDrag(hitZoneNode, {
+    ...gestureHandlers,
+    projectId: val(layoutP.sheet.address.projectId),
+  })
 
   useCssCursorLock(
     isDragging,

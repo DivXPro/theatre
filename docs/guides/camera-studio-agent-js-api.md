@@ -2,10 +2,10 @@
 
 > 面向宿主应用与页内自动化(Agent)开发者。`@dreamerbird/camera-studio` 除了嵌入
 > 编辑器 UI(见 [camera-studio-embedding.md](./camera-studio-embedding.md)),还暴露
-> 一个稳定的浏览器 JS 命令面:`scene / selection / objects / models / assets /
-> poses / animations / cameras / anchors / paths / sequence / keyframes /
-> history / view / ui / project / exports / jobs` 共 18 个命名空间、71 条命令
-> (与设计规格 §9 一致,`poses.session` 与 `paths.session` 为嵌套命名空间)。
+> 一个稳定的浏览器 JS 命令面，包括 `scene / selection / objects / models /
+> primitives / materials / assets / poses / animations / animationStrips /
+> characterPaths / cameras / anchors / paths / sequence / keyframes / history /
+> view / ui / project / exports / jobs`。
 >
 > 设计规格:`docs/superpowers/specs/2026-10-17-camera-studio-agent-api-design.md`
 > (§7 JS 句柄、§8 语义、§9 操作清单)。命令面有契约覆盖测试
@@ -199,6 +199,17 @@ if (job.state === 'succeeded') {
 任务状态机:`pending | running | succeeded | failed | cancelled`。`jobs.cancel`
 只接受元数据标记 `cancelable` 的任务(`assets.importModel`、`exports.startVideo`),
 其余返回 `JOB_NOT_CANCELABLE`。用户中止的导出映射为 `cancelled`,不算失败。
+
+### Agent 隔离取帧
+
+`api.exports.captureFrame({camera, timeMs, ...renderOptions})` 在专用取帧实例中按指定毫秒
+生成 PNG。`camera` 可传正式机位的 `{key}`，也可传
+`api.exports.createCaptureTask({camera: {position, target, fov?, near?, far?}})` 返回的
+`{taskId}`。任务结束时调用 `api.exports.releaseCaptureTask({taskId})`，也可用
+`api.jobs.cancel({jobId})` 中止当前取帧。临时摄像头保存在后台会话内存中。
+
+宿主需用 `scene.captureOnly` 挂载独立的 Camera Studio 实例并提供已提交快照。挂载方式
+和最小示例见[集成指南](./camera-studio-embedding.md#agent-接管与后台取帧)。
 
 模型导入同理:
 

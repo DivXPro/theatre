@@ -1,8 +1,9 @@
-import type {$FixMe, VoidFn} from '@dreamerbird/core/types/public'
+import type {$FixMe, ProjectId, VoidFn} from '@dreamerbird/core/types/public'
 import React from 'react'
 import styled, {css} from 'styled-components'
 import noop from '@dreamerbird/utils/noop'
 import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
+import {useProjectUserEditingCancel} from '@dreamerbird/studio/projectUserEditing'
 import {ChevronDown, Package} from '@dreamerbird/studio/uiComponents/icons'
 
 export const Container = styled.li`
@@ -146,6 +147,63 @@ type SelectionStatus =
   | 'selected'
   | 'descendant-is-selected'
 
+type NameEdit = {
+  projectId: ProjectId
+  canSubmit: () => boolean
+  onSubmit: (name: string) => void
+  onCancel: () => void
+}
+
+function OutlineNameInput({
+  value,
+  projectId,
+  canSubmit,
+  onSubmit,
+  onCancel,
+}: NameEdit & {value: string}) {
+  const input = React.useRef<HTMLInputElement>(null)
+  const [draft, setDraft] = React.useState<{
+    text: string | undefined
+    canSubmit: () => boolean
+  }>()
+  const editable = canSubmit()
+  const text =
+    editable && draft?.canSubmit === canSubmit ? draft.text : undefined
+
+  useProjectUserEditingCancel(projectId, () => {
+    setDraft({text: undefined, canSubmit})
+  })
+  React.useLayoutEffect(() => {
+    if (!editable && !input.current?.matches(':focus')) onCancel()
+  }, [editable, onCancel])
+
+  return (
+    <NameInput
+      ref={input}
+      autoFocus={editable}
+      readOnly={!editable}
+      value={text ?? value}
+      onFocus={(e) => e.currentTarget.select()}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => {
+        if (canSubmit()) setDraft({text: e.currentTarget.value, canSubmit})
+      }}
+      onBlur={() => {
+        if (!canSubmit()) onCancel()
+      }}
+      onKeyDown={(e) => {
+        // 输入态接管按键:别让折叠/全局快捷键抢(spec §8)
+        e.stopPropagation()
+        if (e.key === 'Enter' && canSubmit()) {
+          onSubmit(e.currentTarget.value)
+        } else if (e.key === 'Escape') {
+          onCancel()
+        }
+      }}
+    />
+  )
+}
+
 const BaseItem: React.FC<{
   label: React.ReactNode
   select?: VoidFn
@@ -156,12 +214,7 @@ const BaseItem: React.FC<{
   collapsed?: boolean
   setIsCollapsed?: (v: boolean) => void
   headerRef?: React.MutableRefObject<$FixMe>
-  rename?: {
-    editing: boolean
-    placeholder?: string
-    onSubmit: (name: string) => void
-    onCancel: () => void
-  }
+  rename?: NameEdit
 }> = ({
   label,
   children,
@@ -186,7 +239,7 @@ const BaseItem: React.FC<{
     >
       <Header
         className={selectionStatus}
-        data-renaming={rename?.editing || undefined}
+        data-renaming={rename ? true : undefined}
         onClick={select ?? noop}
         data-header
         ref={headerRef}
@@ -208,22 +261,10 @@ const BaseItem: React.FC<{
         </Head_IconContainer>
 
         <Head_Label>
-          {rename?.editing ? (
-            <NameInput
-              autoFocus
-              defaultValue={typeof label === 'string' ? label : ''}
-              placeholder={rename.placeholder}
-              onFocus={(e) => e.currentTarget.select()}
-              onClick={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                // 输入态接管按键:别让折叠/全局快捷键抢(spec §8)
-                e.stopPropagation()
-                if (e.key === 'Enter') {
-                  rename.onSubmit(e.currentTarget.value)
-                } else if (e.key === 'Escape') {
-                  rename.onCancel()
-                }
-              }}
+          {rename ? (
+            <OutlineNameInput
+              {...rename}
+              value={typeof label === 'string' ? label : ''}
             />
           ) : (
             <span>{label}</span>

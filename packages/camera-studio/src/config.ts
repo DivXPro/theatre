@@ -8,6 +8,7 @@ import type {CameraStudioTheme} from './styles/theme'
 import type {
   IProject,
   IProjectConfig,
+  OnDiskState,
   StudioPanelVisibility,
 } from '@dreamerbird/core'
 import type {ReactNode} from 'react'
@@ -92,6 +93,8 @@ export interface CameraStudioConfig {
     /** 是否渲染内置 Thingy 演示模型;缺省 true */
     includeDemoModel?: boolean
     viewportRendering?: ViewportRenderingConfig
+    /** Dedicated frame renderer. Mount this scene in its own window or WebView. */
+    captureOnly?: boolean
   }
   ui?: {
     portalContainer?: HTMLElement
@@ -119,6 +122,7 @@ export type CameraSceneProps = {
   /** Optional local Draco decoder directory for the built-in demo model. */
   demoDracoDecoderPath?: string
   viewportRendering?: ViewportRenderingConfig
+  captureOnly?: boolean
   onSaveExport?: CameraStudioSaveExport
   onCloseScene?: () => void
   /** Optional host actions alongside the viewport output controls. */
@@ -137,6 +141,12 @@ export interface CameraStudioHandle {
   /** 保存并关闭已就绪的场景。宿主应仅在 ready 时渲染 CameraScene。 */
   closeScene(): Promise<void>
   flushState(): Promise<void>
+  /** Changes user edit permission immediately. Locking also settles confirmed placements and flushes host saves. */
+  setReadOnly(readOnly: boolean): Promise<void>
+  /** Returns a detached snapshot of committed scene data. */
+  getCommittedSceneState(): OnDiskState
+  /** Applies a host-managed snapshot in place. Flush pending local saves first. */
+  applySceneState(content: unknown): void
   /**
    * 当前是否有尚未 commit/discard 的临时编辑（例如拖拽中的预览）。
    * 这些改动尚未进入状态保存通道，宿主在替换场景前应据此避免覆盖。

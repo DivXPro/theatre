@@ -24,7 +24,7 @@ export default function useContextMenu(
     return () => {
       target.removeEventListener('contextmenu', onTrigger as $FixMe)
     }
-  }, [target, opts.disabled])
+  }, [target, opts.disabled, opts.projectId])
 
   return [node, close, isOpen]
 }

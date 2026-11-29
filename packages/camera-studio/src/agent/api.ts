@@ -393,6 +393,9 @@ export function createCameraStudioApi(
       exportState: () => invoke('project.exportState', undefined),
     },
     exports: {
+      captureFrame: (args) => invoke('exports.captureFrame', args),
+      createCaptureTask: (args) => invoke('exports.createCaptureTask', args),
+      releaseCaptureTask: (args) => invoke('exports.releaseCaptureTask', args),
       captureStill: (args) => invoke('exports.captureStill', args),
       startVideo: (args) => invoke('exports.startVideo', args),
     },

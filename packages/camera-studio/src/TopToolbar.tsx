@@ -100,6 +100,7 @@ const GIZMO_MODES: ReadonlyArray<{
 ]
 
 export function TopToolbar({
+  readOnly = false,
   gizmoMode,
   onSelectGizmoMode,
   renderMode,
@@ -124,6 +125,7 @@ export function TopToolbar({
   headerActions,
   onCloseScene,
 }: {
+  readOnly?: boolean
   /** 变换模式组的当前模式,与 G/R/S 快捷键、对象右键菜单同源 */
   gizmoMode: GizmoMode
   onSelectGizmoMode: (mode: GizmoMode) => void
@@ -180,6 +182,7 @@ export function TopToolbar({
                 key={mode}
                 className={gizmoMode === mode ? 'selected' : undefined}
                 aria-pressed={gizmoMode === mode}
+                disabled={readOnly}
                 onClick={() => onSelectGizmoMode(mode)}
                 tip={t(tipKey)}
                 hint={t(hintKey)}
@@ -190,7 +193,7 @@ export function TopToolbar({
           </div>
           <div className="cs-toolbar-group">
             <ToolbarBtn
-              disabled={libraryDisabled}
+              disabled={readOnly || libraryDisabled}
               onClick={onToggleModelLibrary}
               tip={t('pg.toolbar.addModel')}
               hint={
@@ -202,7 +205,7 @@ export function TopToolbar({
               <Cube size={18} />
             </ToolbarBtn>
             <ToolbarBtn
-              disabled={libraryDisabled}
+              disabled={readOnly || libraryDisabled}
               onClick={onTogglePathLibrary}
               tip={t('pg.toolbar.addPath')}
               hint={
@@ -214,6 +217,7 @@ export function TopToolbar({
               <Path size={18} />
             </ToolbarBtn>
             <ToolbarBtn
+              disabled={readOnly}
               onClick={onAddCamera}
               tip={t('pg.toolbar.addCamera')}
               hint={t('pg.toolbar.addCamera.hint')}
@@ -221,6 +225,7 @@ export function TopToolbar({
               <Camera size={18} />
             </ToolbarBtn>
             <ToolbarBtn
+              disabled={readOnly}
               onClick={onAddAnchor}
               tip={t('pg.toolbar.addAnchor')}
               hint={t('pg.toolbar.addAnchor.hint')}

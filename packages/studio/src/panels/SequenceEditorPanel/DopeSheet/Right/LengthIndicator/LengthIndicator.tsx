@@ -1,4 +1,4 @@
-import {usePrism} from '@dreamerbird/react'
+import {usePrism, useVal} from '@dreamerbird/react'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {val} from '@dreamerbird/dataverse'
 import React, {useMemo, useRef} from 'react'
@@ -136,19 +136,26 @@ const RENDER_OUT_OF_VIEW_X = -10000
  * Kinda looks like `< >` at the top bar at end of the sequence editor.
  */
 const LengthIndicator: React.FC<IProps> = ({layoutP}) => {
+  const projectId = useVal(layoutP.sheet.address.projectId)
   const [nodeRef, node] = useRefAndState<HTMLDivElement | null>(null)
-  const [isDragging] = useDragBulge(node, {layoutP})
+  const [isDragging] = useDragBulge(node, {layoutP}, projectId)
   const {
     node: popoverNode,
     toggle: togglePopover,
     close: closePopover,
-  } = usePopover({debugName: 'LengthIndicator'}, () => {
-    return (
+  } = usePopover(
+    {debugName: 'LengthIndicator'},
+    (canEdit) => (
       <BasicPopover>
-        <LengthEditorPopover layoutP={layoutP} onRequestClose={closePopover} />
+        <LengthEditorPopover
+          layoutP={layoutP}
+          onRequestClose={closePopover}
+          canEdit={canEdit}
+        />
       </BasicPopover>
-    )
-  })
+    ),
+    projectId,
+  )
 
   return usePrism(() => {
     const sheet = val(layoutP.sheet)
@@ -217,6 +224,7 @@ const LengthIndicator: React.FC<IProps> = ({layoutP}) => {
 function useDragBulge(
   node: HTMLDivElement | null,
   props: IProps,
+  projectId: string,
 ): [isDragging: boolean] {
   const propsRef = useRef(props)
   propsRef.current = props
@@ -268,7 +276,7 @@ function useDragBulge(
     }
   }, [])
 
-  const [isDragging] = useDrag(node, gestureHandlers)
+  const [isDragging] = useDrag(node, {...gestureHandlers, projectId})
   useLockFrameStampPosition(isDragging, -1)
 
   return [isDragging]

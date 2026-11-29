@@ -4,6 +4,10 @@ import type {
   StudioPanelVisibility,
 } from '@dreamerbird/core/types/public'
 import {val} from '@dreamerbird/dataverse'
+import {
+  isProjectReadOnly,
+  setProjectReadOnly,
+} from '@dreamerbird/studio/projectUserEditing'
 
 const NonSSRBitsClass =
   typeof window !== 'undefined'
@@ -81,6 +85,14 @@ export default class UI {
           ? current?.details
           : visibility.details === false,
     })
+  }
+
+  setProjectReadOnly(projectId: string, readOnly: boolean) {
+    setProjectReadOnly(projectId, readOnly)
+  }
+
+  isProjectReadOnly(projectId: string): boolean {
+    return isProjectReadOnly(projectId)
   }
 
   renderToolset(toolsetId: string, htmlNode: HTMLElement) {

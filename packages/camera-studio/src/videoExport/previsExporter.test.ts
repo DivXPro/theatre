@@ -4,7 +4,6 @@
  * 这里把两端替换为可观察的假实现。
  */
 type MockState = {
-  frameloop: 'always' | 'demand' | 'never'
   beginThrows: boolean
   restoreCalls: number
   rendererDisposeCalls: number
@@ -19,7 +18,6 @@ type MockState = {
 }
 
 const mockState: MockState = {
-  frameloop: 'demand',
   beginThrows: false,
   restoreCalls: 0,
   rendererDisposeCalls: 0,
@@ -82,7 +80,7 @@ jest.doMock('./videoEncoding', () => ({
 const {startStillExport, startVideoExport} =
   require('./previsExporter') as typeof import('./previsExporter')
 
-import type {ExportRenderContext} from './exportRenderContext'
+import type {ExportRenderContext, FrameloopMode} from './exportRenderContext'
 import {AnimationClip, Bone, Group, VectorKeyframeTrack} from 'three'
 import {Ticker, val as readPointer} from '@dreamerbird/dataverse'
 import DefaultPlaybackController from '@dreamerbird/core/sequences/playbackControllers/DefaultPlaybackController'
@@ -105,9 +103,9 @@ function makeSequence(lengthSeconds = 2) {
   }
 }
 
-function makeContext() {
-  const setFrameloop = jest.fn((mode: MockState['frameloop']) => {
-    mockState.frameloop = mode
+function makeContext(frameloop: FrameloopMode = 'demand') {
+  const setFrameloop = jest.fn((mode: FrameloopMode) => {
+    frameloop = mode
   })
   const invalidate = jest.fn()
   const advance = jest.fn()
@@ -116,7 +114,7 @@ function makeContext() {
     scene: {} as never,
     getCamera: () => ({}) as never,
     getCanvasSize: () => ({width: 640, height: 360}),
-    getFrameloop: () => mockState.frameloop,
+    getFrameloop: () => frameloop,
     setFrameloop,
     advance,
     invalidate,
@@ -138,7 +136,6 @@ function makeSink() {
 }
 
 beforeEach(() => {
-  mockState.frameloop = 'demand'
   mockState.beginThrows = false
   mockState.restoreCalls = 0
   mockState.rendererDisposeCalls = 0
@@ -429,6 +426,65 @@ describe('startVideoExport', () => {
 })
 
 describe('startStillExport', () => {
+  test('samples the explicit time on the capture context while the viewer keeps its playback state', async () => {
+    const sequence = makeSequence()
+    const viewerSequence = makeSequence()
+    viewerSequence.position = 1.5
+    const {context, advance} = makeContext()
+    const viewer = makeContext('always')
+    const sampledPositions: number[] = []
+    advance.mockImplementation(() => {
+      sampledPositions.push(sequence.position)
+      expect(viewer.context.getFrameloop()).toBe('always')
+      expect(viewerSequence.position).toBe(1.5)
+    })
+
+    const result = await startStillExport({
+      context: {...context, isolated: true},
+      sequence: sequence as never,
+      camera: {} as never,
+      options: {
+        width: 320,
+        height: 180,
+        renderMode: 'styled',
+        clayColor: '#D8D8D8',
+        background: 'scene',
+      },
+      timeMs: 731,
+    }).done
+
+    expect(sampledPositions).toEqual([0.731])
+    expect(result).toMatchObject({timeMs: 731, mimeType: 'image/png'})
+    expect(sequence.position).toBe(0.5)
+    expect(viewerSequence.position).toBe(1.5)
+    expect(viewerSequence.pause).not.toHaveBeenCalled()
+    expect(viewer.setFrameloop).not.toHaveBeenCalled()
+    expect(viewer.advance).not.toHaveBeenCalled()
+  })
+
+  test('cancellation during the seek restores state without advancing the renderer afterward', async () => {
+    const sequence = makeSequence()
+    const {context, advance} = makeContext()
+    tick.mockImplementationOnce(() => task.abort())
+    const task = startStillExport({
+      context,
+      sequence: sequence as never,
+      camera: {} as never,
+      options: {
+        width: 320,
+        height: 180,
+        renderMode: 'styled',
+        clayColor: '#D8D8D8',
+        background: 'scene',
+      },
+      timeMs: 731,
+    })
+
+    await expect(task.done).rejects.toMatchObject({code: 'JOB_CANCELLED'})
+    expect(sequence.position).toBe(0.5)
+    expect(advance).not.toHaveBeenCalled()
+  })
+
   test('时间 clamp、frameloop 恢复与 PNG 元数据', async () => {
     const sequence = makeSequence(2)
     const {context, setFrameloop} = makeContext()

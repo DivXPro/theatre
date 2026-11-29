@@ -8,6 +8,12 @@ import type {IEditingTools} from '@dreamerbird/studio/propEditors/utils/IEditing
 import {useMemo} from 'react'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {Asset} from '@dreamerbird/core/types/public'
+import {
+  getProjectUserEditing,
+  isProjectReadOnly,
+  useProjectReadOnly,
+  useProjectUserEditingCancel,
+} from '@dreamerbird/studio/projectUserEditing'
 
 /**
  * This function takes a function `writeTx` that sets a value in the private Studio API and
@@ -25,7 +31,25 @@ export function useTempTransactionEditingTools<T extends SerializableValue>(
   writeTx: (api: ITransactionPrivateApi, value: T) => void,
   obj: SheetObject,
 ): IEditingTools<T> {
-  return useMemo(() => createTempTransactionEditingTools<T>(writeTx, obj), [])
+  const tools = useMemo(
+    () => createTempTransactionEditingTools<T>(writeTx, obj),
+    [],
+  )
+  const readOnly = useProjectReadOnly(obj.address.projectId)
+  useProjectUserEditingCancel(
+    obj.address.projectId,
+    tools.discardTemporaryValue,
+  )
+
+  if (!readOnly) return {...tools, readOnly: false}
+
+  return {
+    ...tools,
+    readOnly: true,
+    temporarilySetValue() {},
+    permanentlySetValue() {},
+    createAsset: async () => null,
+  }
 }
 
 function createTempTransactionEditingTools<T>(
@@ -33,12 +57,14 @@ function createTempTransactionEditingTools<T>(
   obj: SheetObject,
 ) {
   let currentTransaction: CommitOrDiscardOrRecapture | null = null
+  let currentGuard: (() => boolean) | null = null
   const createTempTx = (value: T) =>
     getStudio().tempTransaction((api) => writeTx(api, value))
 
   function discardTemporaryValue() {
     currentTransaction?.discard()
     currentTransaction = null
+    currentGuard = null
   }
 
   const editAssets = {
@@ -50,13 +76,19 @@ function createTempTransactionEditingTools<T>(
   }
 
   return {
+    readOnly: false,
     temporarilySetValue(value: T): void {
+      if (isProjectReadOnly(obj.address.projectId)) return
       discardTemporaryValue()
+      currentGuard = getProjectUserEditing(obj.address.projectId).guard()
       currentTransaction = createTempTx(value)
     },
     discardTemporaryValue,
     permanentlySetValue(value: T): void {
+      if (isProjectReadOnly(obj.address.projectId)) return
+      const guard = currentGuard
       discardTemporaryValue()
+      if (guard && !guard()) return
       createTempTx(value).commit()
     },
     ...editAssets,

@@ -11,18 +11,18 @@
  *   state 通道订阅、studio.ui 显隐。picker 注册表与宿主句柄由各自模块
  *   自管(CameraScene 组件挂载时接线),这里不碰。
  */
-import theatre, {
-  getProject,
-  getStudio,
-  getStudioSync,
-  onChange,
+import theatre, {getProject, getStudio, getStudioSync} from '@dreamerbird/core'
+import type {
+  IProject,
+  IStudioUI,
+  InitOpts,
+  OnDiskState,
 } from '@dreamerbird/core'
-import type {IProject, IStudioUI, InitOpts} from '@dreamerbird/core'
+import {initState, projectsSingleton} from '@dreamerbird/core/camera-studio'
 import {
-  initState,
-  privateAPI,
-  projectsSingleton,
-} from '@dreamerbird/core/camera-studio'
+  hasPendingPlacements,
+  settlePendingPlacements,
+} from './agent/runtime/placementLifecycle'
 import {
   getStudio as getStudioInternal,
   registerCustomPropEditor,
@@ -71,8 +71,12 @@ export interface BootCtx {
   unregisterEditors: () => void
   /** 节流通道手动 flush:dispose 时调用,尾部变更不丢 */
   flushState: () => Promise<void>
+  setReadOnly: (readOnly: boolean) => Promise<void>
+  releaseReadOnly: () => void
+  getCommittedSceneState: () => OnDiskState
+  applySceneState: (content: unknown) => void
   /**
-   * 状态通道入口:生产由 project 历史指针订阅喂入,测试可直接调。
+   * 状态通道入口:生产由 project 提交订阅喂入,测试可直接调。
    * 尾部节流(缺省 1000ms)后转给 config.state.onStateChange。
    */
   notifyStateChange: (content: unknown) => void
@@ -149,6 +153,7 @@ export function resolveSceneProps(
     ...(config.scene?.viewportRendering === undefined
       ? {}
       : {viewportRendering: config.scene.viewportRendering}),
+    ...(config.scene?.captureOnly ? {captureOnly: true} : {}),
   }
 }
 
@@ -159,6 +164,7 @@ const DRIFT_KEYS = [
   'state',
   'sync',
   'ui',
+  'scene',
   'assets',
   'agent',
 ] as const
@@ -214,7 +220,8 @@ function desiredInitOpts(config: CameraStudioConfig): InitOpts {
   const opts: InitOpts = {studio: true}
   if (config.sync) opts.serverUrl = config.sync.serverUrl
   // state 通道传了 = 宿主接管状态持久化,关掉 theatre 本地持久化
-  if (config.state) opts.usePersistentStorage = false
+  if (config.state || config.scene?.captureOnly)
+    opts.usePersistentStorage = false
   return opts
 }
 
@@ -247,13 +254,14 @@ function initOptsConsistent(
  */
 async function ensureTheatreInit(config: CameraStudioConfig): Promise<void> {
   const desired = desiredInitOpts(config)
-  if (config.state && config.sync) {
+  const hostOwnsState = config.state || config.scene?.captureOnly
+  if (hostOwnsState && config.sync) {
     throw new Error('[camera-studio] 宿主管理场景状态时，请关闭 sync')
   }
   if (initState.called) {
     const hostOpts = await initState.optsDeferred.promise
     if (
-      config.state &&
+      hostOwnsState &&
       (hostOpts?.studio !== true ||
         hostOpts.usePersistentStorage !== false ||
         hostOpts.serverUrl !== undefined)
@@ -282,7 +290,10 @@ function resolveSources(config: CameraStudioConfig): {
   idbName: string | undefined
 } {
   const storage = config.storage
-  if (storage === false || (storage === undefined && config.state)) {
+  if (
+    storage === false ||
+    (storage === undefined && (config.state || config.scene?.captureOnly))
+  ) {
     return {sources: [], idbName: undefined}
   }
   if (storage) {
@@ -310,16 +321,20 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
   await import('@dreamerbird/studio')
 
   // 左上角 logo 条显隐(boot 级):经 studio.ui 公共口写 ephemeral 槽
-  if (config.ui?.hideLeftStrip) {
-    withStudioUi((ui) => ui.setLeftStripHidden(true))
+  if (config.scene?.captureOnly) {
+    await withStudioUi((ui) => ui.hide())
+  } else {
+    if (config.ui?.hideLeftStrip) {
+      withStudioUi((ui) => ui.setLeftStripHidden(true))
+    }
+    if (config.ui?.panels) {
+      const panels = config.ui.panels
+      withStudioUi((ui) => ui.setPanelVisibility(panels))
+    }
+    withStudioUi(() => {
+      void mountStudioRootWhenReady(config.ui?.portalContainer)
+    })
   }
-  if (config.ui?.panels) {
-    const panels = config.ui.panels
-    withStudioUi((ui) => ui.setPanelVisibility(panels))
-  }
-  withStudioUi(() => {
-    void mountStudioRootWhenReady(config.ui?.portalContainer)
-  })
 
   // 1. 数据源:可写源(若有) + 内置目录,聚合进 Library 单例
   const {sources, idbName} = resolveSources(config)
@@ -427,7 +442,15 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
 
   // 5. project 解析(initialState 透传)与对外 sceneProps
   const sceneProps = resolveSceneProps(config)
-  if (config.state) await sceneProps.project.ready
+  if (config.state || config.scene?.captureOnly) await sceneProps.project.ready
+
+  const projectId = sceneProps.project.address.projectId
+  let restoreReadOnly: (() => void) | undefined
+  const getCommittedState = (): OnDiskState => {
+    const state = getStudioInternal()._store.getCommittedProjectState(projectId)
+    if (!state) throw new Error('Camera Studio scene state is not ready')
+    return state
+  }
 
   return {
     config,
@@ -439,6 +462,47 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
       unregisterCustomPropEditor('gestureR')
     },
     flushState,
+    async setReadOnly(readOnly) {
+      const studio = getStudioSync(true)
+      if (!studio) throw new Error('Camera Studio scene is not ready')
+      const {ui} = studio
+      if (!restoreReadOnly) {
+        const previous = ui.isProjectReadOnly(projectId)
+        restoreReadOnly = () => ui.setProjectReadOnly(projectId, previous)
+      }
+      ui.setProjectReadOnly(projectId, readOnly)
+      if (readOnly) {
+        await settlePendingPlacements()
+        await flushState()
+      }
+    },
+    releaseReadOnly() {
+      restoreReadOnly?.()
+      restoreReadOnly = undefined
+    },
+    getCommittedSceneState: () => structuredClone(getCommittedState()),
+    applySceneState(content) {
+      if (!config.state && !config.scene?.captureOnly) {
+        throw new Error(
+          'Applying scene state requires host-managed persistence',
+        )
+      }
+      const {_store: store} = getStudioInternal()
+      if (
+        pending ||
+        inFlight ||
+        hasPendingPlacements() ||
+        store.hasTemporaryChanges()
+      ) {
+        throw new Error(
+          'Finish local changes and flush saves before applying scene state',
+        )
+      }
+      if (!isSceneState(content, getCommittedState().definitionVersion)) {
+        throw new Error('Invalid Camera Studio scene state')
+      }
+      store.applyCommittedProjectState(projectId, content)
+    },
     notifyStateChange,
     hasTemporaryChanges: () => {
       try {
@@ -450,6 +514,22 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
     sceneProps,
     api: getCameraStudioApi(),
   }
+}
+
+function isSceneState(
+  content: unknown,
+  definitionVersion: string,
+): content is OnDiskState {
+  if (typeof content !== 'object' || content === null) return false
+  const state = content as Partial<OnDiskState>
+  return (
+    state.definitionVersion === definitionVersion &&
+    typeof state.sheetsById === 'object' &&
+    state.sheetsById !== null &&
+    !Array.isArray(state.sheetsById) &&
+    Array.isArray(state.revisionHistory) &&
+    state.revisionHistory.every((revision) => typeof revision === 'string')
+  )
 }
 
 /** studio.ui 显隐操作:studio 未挂载(宿主以 studio:false init 等)时静默降级 */
@@ -488,7 +568,10 @@ function acquireSession(ctx: BootCtx): void {
     library: ctx.library,
     getStudio: () => getStudioSync(),
     subscribeHistoric: (listener) =>
-      onChange(privateAPI(project).pointers.historic, () => listener()),
+      getStudioInternal()._store.subscribeToProjectState(
+        project.address.projectId,
+        listener,
+      ),
   })
   activateCameraStudioApi(agentRuntime, {
     exposeGlobal: ctx.config.agent?.exposeGlobal === true,
@@ -512,6 +595,7 @@ function acquireSession(ctx: BootCtx): void {
     unsubState = getStudioInternal()._store.subscribeToProjectState(
       project.address.projectId,
       ctx.notifyStateChange,
+      {includeExternalChanges: false},
     )
   }
   const themeSource =
@@ -523,9 +607,11 @@ function acquireSession(ctx: BootCtx): void {
       : undefined
   // 上次 dispose 隐去的 studio UI 随重挂恢复;仅在确实隐去时调 restore——
   // restore 带一次 render + 事务,首挂(本就可见)不白跑
-  withStudioUi((ui) => {
-    if (ui.isHidden) ui.restore()
-  })
+  if (!ctx.config.scene?.captureOnly) {
+    withStudioUi((ui) => {
+      if (ui.isHidden) ui.restore()
+    })
+  }
 
   sessionTeardown = async () => {
     sessionTeardown = undefined
@@ -543,6 +629,7 @@ function acquireSession(ctx: BootCtx): void {
     try {
       await ctx.flushState()
     } finally {
+      ctx.releaseReadOnly()
       await withStudioUi((ui) => {
         if (!sessionTeardown) ui.hide()
       })
@@ -575,7 +662,10 @@ export function initCameraStudio(config: CameraStudioConfig): Promise<BootCtx> {
       )
     }
   }
-  return initPromise.then((ctx) => {
+  return initPromise.then(async (ctx) => {
+    if (ctx.config.scene?.captureOnly && !sessionTeardown) {
+      await ctx.setReadOnly(true)
+    }
     acquireSession(ctx)
     return ctx
   })

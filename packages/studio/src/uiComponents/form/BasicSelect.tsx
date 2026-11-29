@@ -56,12 +56,14 @@ function BasicSelect<TLiteralOptions extends string>({
   options,
   className,
   autoFocus,
+  disabled,
 }: {
   value: TLiteralOptions
   onChange: (val: TLiteralOptions) => void
   options: Record<TLiteralOptions, string>
   className?: string
   autoFocus?: boolean
+  disabled?: boolean
 }) {
   const _onChange = useCallback(
     (el: React.ChangeEvent<HTMLSelectElement>) => {
@@ -77,6 +79,7 @@ function BasicSelect<TLiteralOptions extends string>({
         value={value}
         onChange={_onChange}
         autoFocus={autoFocus}
+        disabled={disabled}
       >
         {Object.keys(options).map((key, i) => (
           <option key={'option-' + i} value={key}>

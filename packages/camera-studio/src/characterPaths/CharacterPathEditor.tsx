@@ -1,4 +1,4 @@
-import React, {useState} from 'react'
+import React, {useCallback, useState} from 'react'
 import type {ISheetObject} from '@dreamerbird/core'
 import type {PropTypeConfig_AllSimples} from '@dreamerbird/core/camera-studio'
 import {usePrism, useVal} from '@dreamerbird/react'
@@ -11,6 +11,11 @@ import {
   revealAdditionalSequenceRows,
 } from '@dreamerbird/studio/camera-studio'
 import {pathObjectName} from '../CameraPath'
+import {
+  useCancelUserEdit,
+  useProjectReadOnly,
+  useProjectUserEditing,
+} from '../projectUserEditing'
 import type {PathEntry} from '../pathRegistry'
 import {
   CHARACTER_PATH_EDITOR,
@@ -141,6 +146,8 @@ function CharacterPathRow({
   character: ISheetObject<typeof characterPathPropConfig>
 }) {
   const t = useT()
+  const editing = useProjectUserEditing(character.address?.projectId)
+  const readOnly = useProjectReadOnly(editing)
   const evaluation = usePrism(
     () => evaluateCharacterPath(character.sheet, character.value),
     [character],
@@ -157,6 +164,11 @@ function CharacterPathRow({
       />
     ),
   )
+  const close = useCallback(
+    () => popover.close('project locked'),
+    [popover.close],
+  )
+  useCancelUserEdit(editing, close)
   const caption =
     evaluation.status === 'active'
       ? `${t('pg.characterPath.bound')} · ${
@@ -182,12 +194,15 @@ function CharacterPathRow({
             ? pathObjectName(evaluation.pathKey)
             : caption
         }
-        onClick={(event) => popover.toggle(event, event.currentTarget)}
+        disabled={readOnly}
+        onClick={(event) => {
+          if (!editing.readOnly) popover.toggle(event, event.currentTarget)
+        }}
         className="cs-character-path-trigger"
       >
         {caption}
       </button>
-      {popover.node}
+      {!readOnly && popover.node}
     </div>
   )
 }
@@ -203,6 +218,8 @@ const BindingPopover = React.forwardRef<
   }
 >(function BindingPopover({character, evaluation, orient, close, style}, ref) {
   const {sheet} = character
+  const editing = useProjectUserEditing(character.address?.projectId)
+  const [canCommit] = useState(() => editing.guard())
   const choices = usePrism(() => readCharacterPathChoices(sheet), [sheet])
   return (
     <CharacterPathBindingForm
@@ -212,6 +229,7 @@ const BindingPopover = React.forwardRef<
       evaluation={evaluation}
       orient={orient}
       commit={(binding) => {
+        if (!canCommit()) return {ok: false, message: ''}
         const result = setCharacterPathBinding(character, binding)
         if (result.ok && binding.pathKey) {
           revealAdditionalSequenceRows(character as unknown as ISheetObject)

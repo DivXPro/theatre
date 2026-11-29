@@ -9,12 +9,13 @@
  * 时由 persist effect 的 cleanup 拒绝,等待方不悬挂。
  *
  * waiter settle 后立即从 Map 删除(settle 幂等由此而来);resolve/reject
- * 对未知 key 静默 no-op —— UI 放置路径(confirmPlacing 等)不创建 waiter。
+ * 对未知 key 静默 no-op。
  *
  * 模块级表与 placementObjects/objectRuntime 同模式:单页单场景。
  */
 
 type PlacementWaiter = {
+  promise: Promise<void>
   resolve: () => void
   reject: (error: unknown) => void
 }
@@ -35,6 +36,7 @@ export function createPlacementWaiter(key: string): Promise<void> {
     rejectPromise = reject
   })
   waiters.set(key, {
+    promise,
     resolve: () => {
       // 先删后兑现:settle 后 Map 不留条目,重复 settle 自然 no-op
       waiters.delete(key)
@@ -61,6 +63,14 @@ export function rejectPlacement(key: string, error: unknown): void {
 /** 该 key 是否有未 settle 的 waiter(测试与调试用) */
 export function hasPlacementWaiter(key: string): boolean {
   return waiters.has(key)
+}
+
+export function hasPendingPlacements(): boolean {
+  return waiters.size > 0
+}
+
+export async function settlePendingPlacements(): Promise<void> {
+  await Promise.allSettled([...waiters.values()].map(({promise}) => promise))
 }
 
 /**

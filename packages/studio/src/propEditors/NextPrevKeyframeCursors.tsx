@@ -1,4 +1,4 @@
-import type {VoidFn} from '@dreamerbird/core/types/public'
+import type {ProjectId, VoidFn} from '@dreamerbird/core/types/public'
 import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
 import React from 'react'
 import styled, {css} from 'styled-components'
@@ -6,6 +6,10 @@ import {PresenceFlag} from '@dreamerbird/studio/uiComponents/usePresence'
 import usePresence from '@dreamerbird/studio/uiComponents/usePresence'
 import type {StudioSheetItemKey} from '@dreamerbird/core/types/private'
 import type {BasicKeyframe} from '@dreamerbird/core'
+import {
+  isProjectReadOnly,
+  useProjectReadOnly,
+} from '@dreamerbird/studio/projectUserEditing'
 
 export type NearbyKeyframesControls = {
   prev?: Pick<BasicKeyframe, 'position'> & {
@@ -148,7 +152,10 @@ namespace Icons {
   )
 }
 
-const NextPrevKeyframeCursors: React.FC<NearbyKeyframesControls> = (props) => {
+const NextPrevKeyframeCursors: React.FC<
+  NearbyKeyframesControls & {projectId: ProjectId}
+> = (props) => {
+  const readOnly = useProjectReadOnly(props.projectId)
   const prevPresence = usePresence(props.prev?.itemKey)
   const curPresence = usePresence(
     props.cur?.type === 'on' ? props.cur.itemKey : undefined,
@@ -167,7 +174,10 @@ const NextPrevKeyframeCursors: React.FC<NearbyKeyframesControls> = (props) => {
       </PrevOrNextButton>
       <CurButton
         $isOn={props.cur.type === 'on'}
-        onClick={props.cur.toggle}
+        aria-disabled={readOnly}
+        onClick={() => {
+          if (!isProjectReadOnly(props.projectId)) props.cur.toggle()
+        }}
         $presence={curPresence.flag}
         {...curPresence.attrs}
       >

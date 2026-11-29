@@ -23,6 +23,7 @@ import type {
 } from '@dreamerbird/studio/panels/SequenceEditorPanel/layout/tree'
 import DopeSnap from '@dreamerbird/studio/panels/SequenceEditorPanel/RightOverlay/DopeSnap'
 import {collectAggregateKeyframesInPrism} from './collectAggregateKeyframes'
+import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 import type {ILogger, IUtilLogger} from '@dreamerbird/utils/logger'
 import {useLogger} from '@dreamerbird/studio/uiComponents/useLogger'
 import {__private} from '@dreamerbird/core'
@@ -353,6 +354,7 @@ namespace utils {
         return {
           debugName: 'DopeSheetSelectionView/boundsToSelection',
           onDragStart() {
+            if (isProjectReadOnly(sheet.address.projectId)) return false
             let tempTransaction: CommitOrDiscardOrRecapture | undefined
 
             const toUnitSpace = layout.scaledSpace.toUnitSpace
@@ -409,6 +411,7 @@ namespace utils {
         }
       },
       delete() {
+        if (isProjectReadOnly(sheet.address.projectId)) return
         getStudio().transaction(({stateEditors}) => {
           const deleteKeyframes =
             stateEditors.coreByProject.historic.sheetsById.sequence

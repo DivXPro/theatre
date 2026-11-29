@@ -10,10 +10,22 @@ import {
   useRefAndState,
   PortalContext,
 } from '@dreamerbird/studio/camera-studio'
-import React, {useContext, useEffect, useRef, useState} from 'react'
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import {createPortal} from 'react-dom'
 import {useAnimationEntriesById} from '../assetLibrary/library'
 import {getUiConfig} from '../uiConfig'
+import {
+  useCancelUserEdit,
+  useProjectReadOnly,
+  useProjectUserEditing,
+  useUserEditDialog,
+} from '../projectUserEditing'
 import {animationStripErrorMessage} from './AnimationStripProperties'
 import {AddAnimationStripDialog} from './AnimationStripDialog'
 import {
@@ -79,6 +91,8 @@ function AddAnimationTrackControl({
 }) {
   const t = useT()
   const portalLayer = useContext(PortalContext)
+  const editing = useProjectUserEditing(object.address?.projectId)
+  const readOnly = useProjectReadOnly(editing)
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
   const unreadable = state.kind === 'invalid'
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -86,14 +100,19 @@ function AddAnimationTrackControl({
   const [position, setPosition] = useState<{top: number; left: number} | null>(
     null,
   )
-  const open = position !== null
+  const menuGuard = useRef<(() => boolean) | null>(null)
+  const open = position !== null && !readOnly
 
-  const closeMenu = (restoreFocus = false) => {
+  const closeMenu = useCallback((restoreFocus = false) => {
+    menuGuard.current = null
     setPosition(null)
     if (restoreFocus) triggerRef.current?.focus()
-  }
+  }, [])
+  useCancelUserEdit(editing, closeMenu)
 
   const openMenu = (trigger: HTMLButtonElement) => {
+    if (editing.readOnly) return
+    menuGuard.current = editing.guard()
     triggerRef.current = trigger
     const rect = trigger.getBoundingClientRect()
     if (!rect) return
@@ -116,7 +135,7 @@ function AddAnimationTrackControl({
     menuRef.current
       ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
       ?.focus({preventScroll: true})
-  }, [open])
+  }, [open, closeMenu])
 
   useEffect(() => {
     if (!open) return
@@ -150,6 +169,7 @@ function AddAnimationTrackControl({
   }, [open])
 
   const addTrack = (kind: AnimationTrackKind) => {
+    if (!menuGuard.current?.()) return
     closeMenu()
     addAnimationTrack(object, kind)
   }
@@ -177,7 +197,7 @@ function AddAnimationTrackControl({
         title={t('pg.strips.addTrack')}
         aria-haspopup="menu"
         aria-expanded={open}
-        disabled={unreadable}
+        disabled={unreadable || readOnly}
         onClick={(event) => {
           event.stopPropagation()
           if (open) closeMenu()
@@ -299,8 +319,10 @@ export function AnimationStripHeader({
   trackKind?: AnimationTrackKind
 }) {
   const t = useT()
+  const editing = useProjectUserEditing(object.address?.projectId)
+  const readOnly = useProjectReadOnly(editing)
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
-  const [adding, setAdding] = useState(false)
+  const addDialog = useUserEditDialog(editing)
   const trackName =
     state.kind === 'tracks'
       ? tracksForKind(state.document.tracks, trackKind, t).find(
@@ -317,7 +339,8 @@ export function AnimationStripHeader({
         type="button"
         aria-label={t('pg.strips.addClip')}
         title={t('pg.strips.addClip')}
-        onClick={() => setAdding(true)}
+        disabled={readOnly}
+        onClick={addDialog.show}
       >
         <PlusIcon />
       </SequenceRowIconButton>
@@ -326,18 +349,21 @@ export function AnimationStripHeader({
         type="button"
         aria-label={t('pg.strips.removeTrack')}
         title={t('pg.strips.removeTrack')}
-        onClick={() => removeAnimationTrack(object, trackId)}
+        disabled={readOnly}
+        onClick={() => {
+          if (!editing.readOnly) removeAnimationTrack(object, trackId)
+        }}
       >
         <CloseIcon />
       </SequenceRowIconButton>
-      {adding && (
+      {addDialog.open && !readOnly && (
         <AddAnimationStripDialog
           object={object}
           trackId={trackId}
           trackName={trackName}
           trackKind={trackKind}
           rig={rig}
-          onClose={() => setAdding(false)}
+          onClose={addDialog.close}
         />
       )}
     </div>
@@ -448,6 +474,8 @@ function Strip({
   status: 'loading' | 'error' | 'ready' | undefined
 }) {
   const t = useT()
+  const editing = useProjectUserEditing(object.address?.projectId)
+  const readOnly = useProjectReadOnly(editing)
   const [nodeRef, node] = useRefAndState<HTMLDivElement | null>(null)
   const [draft, setDraft] = useState<{
     strip: AnimationStrip
@@ -456,6 +484,13 @@ function Strip({
   } | null>(null)
   const [editError, setEditError] = useState('')
   const active = useRef<{cancel: () => void} | null>(null)
+  const contextCancel = useRef<(() => void) | undefined>(undefined)
+  const cancelEdit = useCallback(() => {
+    active.current?.cancel()
+    active.current = null
+    contextCancel.current?.()
+  }, [])
+  useCancelUserEdit(editing, cancelEdit)
   const leftPadding = useVal(layout.scaledSpace.leftPadding)
   const assetHint =
     status === 'error'
@@ -466,24 +501,33 @@ function Strip({
   const editAction =
     onEditAction &&
     (() => {
+      if (editing.readOnly) return
       onSelect()
       onEditAction(strip)
     })
 
-  const [contextMenu] = useContextMenu(node, {
-    displayName: name,
-    items: () => [
-      {
-        type: 'normal',
-        label: t('pg.strips.remove'),
-        callback: onRemove,
-      },
-    ],
-  })
-  useDrag(node, {
+  const [contextMenu, closeContextMenu] = useContextMenu(
+    readOnly ? null : node,
+    {
+      displayName: name,
+      items: () => [
+        {
+          type: 'normal',
+          label: t('pg.strips.remove'),
+          callback: () => {
+            if (!editing.readOnly) onRemove()
+          },
+        },
+      ],
+    },
+  )
+  contextCancel.current = closeContextMenu
+  useDrag(readOnly ? null : node, {
     debugName: 'AnimationStrip',
     lockCSSCursorTo: 'grabbing',
     onDragStart(event) {
+      if (editing.readOnly) return false
+      const canEdit = editing.guard()
       if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)
         return false
       const edit = 'move'
@@ -505,7 +549,7 @@ function Strip({
       setEditError('')
       return {
         onDrag(deltaX) {
-          if (cancelled) return
+          if (cancelled || !canEdit()) return
           try {
             const result = resolveStripDrag({
               strip,
@@ -553,7 +597,7 @@ function Strip({
           active.current = null
           if (!node?.isConnected) return
           setDraft(null)
-          if (cancelled || !didDrag) return
+          if (cancelled || !canEdit() || !didDrag) return
           onSelect()
           if (candidate === undefined) {
             setEditError(candidateError || t('pg.strips.rangeError'))
@@ -572,7 +616,7 @@ function Strip({
           }
         },
         onClick() {
-          if (!cancelled && node?.isConnected) onSelect()
+          if (!cancelled && canEdit() && node?.isConnected) onSelect()
         },
       }
     },
@@ -600,6 +644,9 @@ function Strip({
         onFocus={() => {
           if (!active.current) onSelect()
         }}
+        onClick={() => {
+          if (editing.readOnly) onSelect()
+        }}
         onDoubleClick={
           editAction &&
           ((event) => {
@@ -622,7 +669,7 @@ function Strip({
           if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault()
             event.stopPropagation()
-            onRemove()
+            if (!editing.readOnly) onRemove()
           }
           if ((event.key === 'Enter' || event.key === ' ') && node) {
             event.preventDefault()
@@ -642,7 +689,7 @@ function Strip({
           style={{left: timelineLeft(leftPadding, draft.snapMs)}}
         />
       )}
-      {contextMenu}
+      {!readOnly && contextMenu}
     </>
   )
 }

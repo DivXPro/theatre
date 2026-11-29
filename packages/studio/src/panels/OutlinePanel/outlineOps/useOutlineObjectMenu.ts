@@ -1,9 +1,7 @@
 import {useCallback, useState} from 'react'
-import type {MutableRefObject} from 'react'
 import {useVal} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
 import {nanoid as generateNonSecure} from 'nanoid/non-secure'
-import type {$FixMe} from '@dreamerbird/core/types/public'
 import type {
   ISheetObject,
   UnknownShorthandCompoundProps,
@@ -33,6 +31,7 @@ import {
   setObjectDisplayName,
 } from './stateOps'
 import {setPendingCollectionRename} from './pendingCollectionRename'
+import {getProjectUserEditing} from '@dreamerbird/studio/projectUserEditing'
 
 /**
  * 对象行的右键菜单 + 显示名 + 行内编辑态。
@@ -40,13 +39,7 @@ import {setPendingCollectionRename} from './pendingCollectionRename'
  * 内部用 val() 直读——菜单内容永远新鲜,无需为菜单订阅重渲染。
  * 显示名要显示在行上,所以单独 useVal 订阅。
  */
-export function useOutlineObjectMenu(sheetObject: SheetObject): {
-  targetRef: MutableRefObject<$FixMe>
-  displayName: string | undefined
-  editingMode: null | 'name'
-  submitEditing(value: string): void
-  cancelEditing(): void
-} {
+export function useOutlineObjectMenu(sheetObject: SheetObject) {
   const address = sheetObject.address
   const addressKey = objectAddressKey(address)
   const projectId = address.projectId
@@ -56,7 +49,8 @@ export function useOutlineObjectMenu(sheetObject: SheetObject): {
       .outlineNamesByObjectAddress[addressKey],
   )
 
-  const [editingMode, setEditingMode] = useState<null | 'name'>(null)
+  const [renameGuard, setRenameGuard] = useState<(() => boolean) | null>(null)
+  const cancelEditing = () => setRenameGuard(null)
 
   const optsFn = useCallback((): ChordialOpts => {
     const extensionsById = val(
@@ -86,7 +80,7 @@ export function useOutlineObjectMenu(sheetObject: SheetObject): {
       if (contribution) extensionItems.push(...contribution.items)
     }
 
-    const items = collectOutlineMenuItems({
+    const allItems = collectOutlineMenuItems({
       t: translate,
       clipboardSnapshot: readObjectClipboard(),
       targetFingerprint: fingerprintOfConfig(sheetObject.template.staticConfig),
@@ -96,16 +90,20 @@ export function useOutlineObjectMenu(sheetObject: SheetObject): {
       handlers: {
         onCopy: () => copySheetObject(sheetObject),
         onPaste: () => pasteSheetObject(sheetObject),
-        onStartRename: () => setEditingMode('name'),
+        onStartRename: () => {
+          const canRename = getProjectUserEditing(projectId).guard()
+          setRenameGuard(() => canRename)
+        },
         onDelete: () => deleteOutlineObject(sheetObject),
-        onMoveToCollection: (collectionId) =>
+        onMoveToCollection: (collectionId) => {
           moveObjectToCollection(
             projectId,
             address.sheetId,
             address.sheetInstanceId,
             collectionId,
             address.objectKey,
-          ),
+          )
+        },
         onRemoveFromCollection: () => {
           if (currentCollectionId) {
             removeObjectFromCollection(
@@ -129,6 +127,7 @@ export function useOutlineObjectMenu(sheetObject: SheetObject): {
             address.sheetInstanceId,
           )
           const id = generateNonSecure(10)
+          const canRename = getProjectUserEditing(projectId).guard()
           createEmptyCollection(
             projectId,
             address.sheetId,
@@ -136,30 +135,39 @@ export function useOutlineObjectMenu(sheetObject: SheetObject): {
             id,
             nextDefaultCollectionName(collections, translate),
           )
-          setPendingCollectionRename(id)
+          setPendingCollectionRename(projectId, id, canRename)
         },
       },
     })
-    return {title: `Object: ${address.objectKey}`, menuTitle: false, items}
+    return {
+      title: `Object: ${address.objectKey}`,
+      menuTitle: false,
+      items: allItems,
+    }
   }, [sheetObject, address, projectId])
 
-  const {targetRef} = useChordial(optsFn)
+  const {targetRef} = useChordial(optsFn, projectId)
 
   const submitEditing = useCallback(
     (value: string) => {
-      if (editingMode === 'name') {
+      if (renameGuard?.()) {
         setObjectDisplayName(projectId, addressKey, value)
       }
-      setEditingMode(null)
+      setRenameGuard(null)
     },
-    [editingMode, projectId, addressKey],
+    [renameGuard, projectId, addressKey],
   )
 
   return {
     targetRef,
     displayName,
-    editingMode,
-    submitEditing,
-    cancelEditing: () => setEditingMode(null),
+    rename: renameGuard
+      ? {
+          projectId,
+          canSubmit: renameGuard,
+          onSubmit: submitEditing,
+          onCancel: cancelEditing,
+        }
+      : undefined,
   }
 }

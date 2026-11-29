@@ -3,6 +3,7 @@ import {getStudioSync} from '@dreamerbird/core'
 import type {IScrub} from '@dreamerbird/core'
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {Plane, Raycaster, Vector2, Vector3} from 'three'
+import type {ProjectUserEditing} from './projectUserEditing'
 
 /**
  * Blender 式模态抓取(G 键的对应物):开始后目标跟随鼠标在"过起点、
@@ -33,7 +34,7 @@ const Z_AXIS = new Vector3(0, 0, 1)
 /** 全局同时最多一个抓取(路径/放置物两套调用方互斥,谁先谁得) */
 let activeSession: {end: (commit: boolean) => void} | null = null
 
-export function useModalGrab(): {
+export function useModalGrab(editing: ProjectUserEditing): {
   /** 已开始抓取返回 true;已有抓取进行中/无 studio 返回 false */
   start: (opts: ModalGrabStart) => boolean
   /** 是否有抓取进行中(用来藏三轴箭头,避免两套拖动撞车) */
@@ -54,11 +55,12 @@ export function useModalGrab(): {
 
   const start = useCallback(
     (opts: ModalGrabStart): boolean => {
-      if (activeSession) return false
+      if (activeSession || editing.readOnly) return false
       const studio = getStudioSync()
       if (!studio) return false
 
       const scrub = studio.scrub()
+      const canEdit = editing.guard()
       // 过起点、法线朝相机的平面:鼠标射线与它的交点即目标位置
       const plane = new Plane()
       const normal = camera.getWorldDirection(new Vector3())
@@ -75,21 +77,27 @@ export function useModalGrab(): {
       const end = (commit: boolean) => {
         if (finished) return
         finished = true
+        offCancel()
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerdown', onDown, true)
         window.removeEventListener('pointerup', onUp, true)
+        window.removeEventListener('pointercancel', onPointerCancel, true)
         window.removeEventListener('keydown', onKey, true)
         window.removeEventListener('contextmenu', onCtxMenu, true)
         activeSession = null
         endRef.current = null
         setActive(false)
         // 只在真的动过之后才提交:原地点击不产生空撤销步骤
-        if (commit && moved) scrub.commit()
+        if (commit && moved && canEdit()) scrub.commit()
         else scrub.discard()
         invalidate()
       }
 
       const updateFromPointer = (ev: PointerEvent) => {
+        if (!canEdit()) {
+          end(false)
+          return
+        }
         const rect = gl.domElement.getBoundingClientRect()
         ndc.set(
           ((ev.clientX - rect.left) / rect.width) * 2 - 1,
@@ -124,6 +132,7 @@ export function useModalGrab(): {
       const onUp = (ev: PointerEvent) => {
         if (opts.dragging && ev.button === 0) end(true)
       }
+      const onPointerCancel = () => end(false)
       const onKey = (ev: KeyboardEvent) => {
         if (ev.code === 'Escape') {
           ev.stopPropagation()
@@ -149,17 +158,19 @@ export function useModalGrab(): {
       // 抓取期间屏蔽浏览器右键菜单(右键 = 取消,不是菜单)
       const onCtxMenu = (ev: Event) => ev.preventDefault()
 
+      const offCancel = editing.onCancel(() => end(false))
       activeSession = {end}
       endRef.current = end
       setActive(true)
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerdown', onDown, true)
       window.addEventListener('pointerup', onUp, true)
+      window.addEventListener('pointercancel', onPointerCancel, true)
       window.addEventListener('keydown', onKey, true)
       window.addEventListener('contextmenu', onCtxMenu, true)
       return true
     },
-    [camera, gl, invalidate],
+    [camera, editing, gl, invalidate],
   )
 
   return {start, active}

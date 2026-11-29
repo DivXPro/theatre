@@ -17,15 +17,25 @@ function BooleanPropEditor({
   editingTools,
   value,
   autoFocus,
+  readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_Boolean>) {
+  const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
   const onChange = useCallback(
     (el: React.ChangeEvent<HTMLInputElement>) => {
+      if (readOnly) return
       editingTools.permanentlySetValue(Boolean(el.target.checked))
     },
-    [propConfig, editingTools],
+    [propConfig, editingTools, readOnly],
   )
 
-  return <Input checked={value} onChange={onChange} autoFocus={autoFocus} />
+  return (
+    <Input
+      checked={value}
+      onChange={onChange}
+      autoFocus={autoFocus}
+      disabled={readOnly}
+    />
+  )
 }
 
 export default BooleanPropEditor

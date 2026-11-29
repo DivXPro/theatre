@@ -59,12 +59,21 @@ export type DeepPartialOfSerializableValue<T extends SerializableValue> = T exte
     [K in keyof T]?: DeepPartialOfSerializableValue<Exclude<T[K], undefined>>;
 } : T;
 
+// Warning: (ae-forgotten-export) The symbol "PathToProp$1" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "PathToProp_Encoded" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const encodePathToProp: (k: PathToProp$1) => PathToProp_Encoded;
+
 // @public (undocumented)
 type File_2 = {
     type: 'file';
     id: string | undefined;
 };
 export { File_2 as File }
+
+// @public (undocumented)
+export function getCoreTicker(): Ticker;
 
 // @public
 export function getProject(id: string, config?: IProjectConfig): IProject;
@@ -74,6 +83,17 @@ export function getStudio(): Promise<IStudio>;
 
 // @public (undocumented)
 export function getStudioSync(errorIfNotReady?: boolean): IStudio | undefined;
+
+// @public (undocumented)
+export type HistoricPositionalSequence = {
+    type: 'PositionalSequence';
+    length?: number;
+    subUnitsPerUnit?: number;
+    tracksByObject: StrictRecord<ObjectAddressKey, {
+        trackIdByPropPath: StrictRecord<PathToProp_Encoded, SequenceTrackId>;
+        trackData: StrictRecord<SequenceTrackId, TrackData>;
+    }>;
+};
 
 // @public
 export type I18nMessages = {
@@ -143,6 +163,12 @@ export interface InitOpts {
 }
 
 // @public
+export const initState: {
+    called: boolean;
+    optsDeferred: Deferred<InitOpts | undefined>;
+};
+
+// @public
 export type Interpolator<T> = (left: T, right: T, progression: number) => T;
 
 // @public (undocumented)
@@ -167,6 +193,10 @@ export type IProjectConfig = {
     state?: any;
     assets?: {
         baseUrl?: string;
+        storage?: {
+            getAssetUrl: (assetId: string) => string;
+            createAsset: (asset: globalThis.File) => Promise<string | null>;
+        };
     };
 };
 
@@ -310,11 +340,15 @@ export interface IStudioInternal {
 export interface IStudioUI {
     hide(): void;
     readonly isHidden: boolean;
+    isProjectReadOnly(projectId: string): boolean;
     // (undocumented)
     renderToolset(toolsetId: string, htmlNode: HTMLElement): () => void;
     restore(): void;
     setLeftStripHidden(hidden: boolean): void;
     setLogo(logo?: StudioLogo): void;
+    // (undocumented)
+    setPanelVisibility(visibility: StudioPanelVisibility): void;
+    setProjectReadOnly(projectId: string, readOnly: boolean): void;
 }
 
 // @public (undocumented)
@@ -419,6 +453,17 @@ export type PathToProp = Array<string | number>;
 // @public
 export type PositionInScreenSpace = number;
 
+// Warning: (ae-forgotten-export) The symbol "Project" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "Sheet" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "SheetObject" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "Sequence" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "RafDriverPrivateAPI" needs to be exported by the entry point index.d.ts
+//
+// @public
+export function privateAPI<P extends {
+    type: string;
+}>(pub: P): P extends IProject ? Project : P extends ISheet ? Sheet : P extends ISheetObject<$IntentionalAny> ? SheetObject : P extends ISequence ? Sequence : P extends IRafDriver ? RafDriverPrivateAPI : never;
+
 // @public
 export interface ProjectAddress {
     // (undocumented)
@@ -427,6 +472,11 @@ export interface ProjectAddress {
 
 // @public (undocumented)
 export type ProjectId = Nominal<'ProjectId'>;
+
+// Warning: (ae-forgotten-export) The symbol "ProjectsSingleton" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export const projectsSingleton: ProjectsSingleton;
 
 // @public
 export interface PropAddress extends SheetObjectAddress {
@@ -605,6 +655,12 @@ export type StudioLogo = ReactNode | {
 };
 
 // @public (undocumented)
+export type StudioPanelVisibility = {
+    outline?: boolean;
+    details?: boolean;
+};
+
+// @public (undocumented)
 const theatre: {
     getStudio: typeof getStudio;
     getStudioSync: typeof getStudioSync;
@@ -680,10 +736,12 @@ export type WithoutSheetInstance<T extends SheetAddress> = Omit<T, 'sheetInstanc
 
 // Warnings were encountered during analysis:
 //
-// dist/index.d.ts:2607:5 - (ae-forgotten-export) The symbol "propTypeUtils" needs to be exported by the entry point index.d.ts
-// dist/index.d.ts:2608:5 - (ae-forgotten-export) The symbol "ids" needs to be exported by the entry point index.d.ts
-// dist/index.d.ts:2609:5 - (ae-forgotten-export) The symbol "instanceTypes" needs to be exported by the entry point index.d.ts
-// dist/index.d.ts:2610:5 - (ae-forgotten-export) The symbol "keyframeUtils" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:133:9 - (ae-forgotten-export) The symbol "TrackData" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2639:5 - (ae-forgotten-export) The symbol "propTypeUtils" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2640:5 - (ae-forgotten-export) The symbol "ids" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2641:5 - (ae-forgotten-export) The symbol "instanceTypes" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2642:5 - (ae-forgotten-export) The symbol "keyframeUtils" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2730:5 - (ae-forgotten-export) The symbol "Deferred" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

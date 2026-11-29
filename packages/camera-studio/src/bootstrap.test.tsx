@@ -122,7 +122,16 @@ jest.doMock('@dreamerbird/studio', () => ({
 jest.doMock('@dreamerbird/studio/camera-studio', () => ({
   __esModule: true,
   getStudio: () => ({
-    _store: {subscribeToProjectState: subscribeToProjectStateSpy},
+    _store: {
+      subscribeToProjectState: (
+        projectId: string,
+        listener: (value: unknown) => void,
+        options?: {includeExternalChanges?: boolean},
+      ) =>
+        options?.includeExternalChanges === false
+          ? subscribeToProjectStateSpy(projectId, listener)
+          : () => {},
+    },
     transaction: jest.fn(),
     ephemeralAtom: {reduceByPointer: jest.fn()},
   }),

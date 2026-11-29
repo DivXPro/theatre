@@ -119,9 +119,10 @@ export function useCameraStudio(
         await new Promise<void>((resolve, reject) => {
           finishClose.current = () => {
             // 仅清除宿主管理的场景快照，保留独立模式的浏览器持久化。
-            const teardown = ctx.config.state
-              ? resetCameraStudio()
-              : disposeCameraStudio(ctx)
+            const teardown =
+              ctx.config.state || ctx.config.scene?.captureOnly
+                ? resetCameraStudio()
+                : disposeCameraStudio(ctx)
             void teardown.then(resolve, (error) => {
               // 若最后一轮保存失败，重新挂载保留的项目以便重试。
               closePromise.current = undefined
@@ -171,6 +172,21 @@ export function useCameraStudio(
     }),
     [baseSceneProps, closeScene],
   )
+  const sceneState = useMemo(() => {
+    const getContext = () => {
+      const ctx = activeContext.current
+      if (!ctx) throw new Error('Camera Studio scene is not ready')
+      return ctx
+    }
+    return {
+      async setReadOnly(readOnly: boolean) {
+        await getContext().setReadOnly(readOnly)
+      },
+      getCommittedSceneState: () => getContext().getCommittedSceneState(),
+      applySceneState: (content: unknown) =>
+        getContext().applySceneState(content),
+    }
+  }, [])
   // api 是模块级单例:首帧(占位)与 boot 完成后返回同一对象(Task 15)
   return {
     ready: phase.ready && !closed,
@@ -178,6 +194,7 @@ export function useCameraStudio(
     sceneProps,
     api: getCameraStudioApi(),
     closeScene,
+    ...sceneState,
     flushState: () => phase.ctx?.flushState() ?? Promise.resolve(),
     hasTemporaryChanges: () => phase.ctx?.hasTemporaryChanges() ?? false,
   }

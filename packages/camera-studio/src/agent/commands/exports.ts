@@ -1,13 +1,12 @@
 /**
  * exports.*(Previs Capture,2026-11-14):
  *
- *  - exports.captureStill:指定相机/时间/尺寸的 PNG 白模或成片静帧;
+ *  - exports.captureFrame:在隔离场景以显式相机和时间捕获 PNG;
+ *  - exports.captureStill:通过交互式场景控制器捕获 PNG;
  *  - exports.startVideo:指定相机/range/fps/尺寸的确定性 MP4。
  *
- * 两条命令都是 job/session/undoable:none/cancelable:true。命令层做
- * 同步前置校验并返回 jobId;实际渲染由 CameraScene 登记的共享导出
- * 控制器执行。Blob 仅在 JS 任务结果里,HTTP 桥接继续适配为
- * FileDescriptor。
+ * 导出命令做同步前置校验并返回可取消的 jobId。Blob 仅在 JS 任务结果里,
+ * HTTP 桥接适配为 FileDescriptor。
  */
 import {val} from '@dreamerbird/core'
 import {AgentApiError} from '../errors'
@@ -15,20 +14,34 @@ import {parseSceneObjectId} from '../objectIds'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import {getSceneExportController} from '../runtime/exportRuntime'
+import {
+  captureFrame,
+  createCaptureTask,
+  releaseCaptureTask,
+} from '../runtime/frameCaptureRuntime'
 import type {
   StillExportResult,
   VideoExportResult,
 } from '../runtime/exportRuntime'
 import type {JsonSchema} from '../types'
 import {
+  validateCaptureFrameArgs,
+  validateCreateCaptureTaskArgs,
+  validateReleaseCaptureTaskArgs,
   validateStillExportArgs,
   validateVideoExportArgs,
+  type CaptureFrameArgs,
+  type CreateCaptureTaskArgs,
+  type ReleaseCaptureTaskArgs,
   type StillExportArgs,
   type VideoExportArgs,
 } from '../../videoExport/previsTypes'
 
 /** Previs Capture 导出命令门面:静帧 PNG 与确定性视频 MP4 */
 export type ExportsApi = {
+  captureFrame(args: CaptureFrameArgs): Promise<{jobId: string}>
+  createCaptureTask(args: CreateCaptureTaskArgs): Promise<{taskId: string}>
+  releaseCaptureTask(args: ReleaseCaptureTaskArgs): Promise<{released: true}>
   captureStill(args?: StillExportArgs): Promise<{jobId: string}>
   startVideo(args?: VideoExportArgs): Promise<{jobId: string}>
 }
@@ -43,11 +56,12 @@ const outputSchemaPart: JsonSchema = {
   additionalProperties: false,
 }
 
+const cameraIdProperty: JsonSchema = {
+  type: 'string',
+  description: '相机对象 ID(camera:<key>);缺省 = 当前活动相机',
+}
+
 const renderProperties: Record<string, JsonSchema> = {
-  cameraId: {
-    type: 'string',
-    description: '相机对象 ID(camera:<key>);缺省 = 当前活动相机',
-  },
   renderMode: {
     type: 'string',
     enum: ['styled', 'clay'],
@@ -66,7 +80,7 @@ const renderProperties: Record<string, JsonSchema> = {
   background: {
     type: 'string',
     enum: ['scene', 'neutral', 'transparent'],
-    description: 'transparent 仅 captureStill 支持',
+    description: 'transparent 仅 PNG 静帧支持',
   },
 }
 
@@ -74,6 +88,7 @@ const captureStillInput: JsonSchema = {
   type: 'object',
   properties: {
     ...renderProperties,
+    cameraId: cameraIdProperty,
     timeMs: {
       type: 'number',
       description: '毫秒;缺省当前播放头,自动 clamp 到 sequence 范围',
@@ -86,6 +101,7 @@ const startVideoInput: JsonSchema = {
   type: 'object',
   properties: {
     ...renderProperties,
+    cameraId: cameraIdProperty,
     range: {
       type: 'object',
       properties: {
@@ -97,6 +113,63 @@ const startVideoInput: JsonSchema = {
     },
     fps: {type: 'number', description: '1..60,缺省 30'},
   },
+  additionalProperties: false,
+}
+
+const taskIdSchema: JsonSchema = {
+  type: 'object',
+  properties: {taskId: {type: 'string'}},
+  required: ['taskId'],
+  additionalProperties: false,
+}
+
+const captureFrameInput: JsonSchema = {
+  type: 'object',
+  properties: {
+    ...renderProperties,
+    camera: {
+      type: 'object',
+      description: '工程相机 {key} 或临时相机 {taskId}',
+      oneOf: [
+        {
+          type: 'object',
+          properties: {key: {type: 'string'}},
+          required: ['key'],
+          additionalProperties: false,
+        },
+        taskIdSchema,
+      ],
+    },
+    timeMs: {type: 'number', description: 'sequence 内的显式时间 (毫秒)'},
+  },
+  required: ['camera', 'timeMs'],
+  additionalProperties: false,
+}
+
+const worldVector: JsonSchema = {
+  type: 'object',
+  properties: {x: {type: 'number'}, y: {type: 'number'}, z: {type: 'number'}},
+  required: ['x', 'y', 'z'],
+  additionalProperties: false,
+}
+
+const createCaptureTaskInput: JsonSchema = {
+  type: 'object',
+  properties: {
+    camera: {
+      type: 'object',
+      properties: {
+        position: worldVector,
+        target: worldVector,
+        fov: {type: 'number', description: '垂直视场角 (度), 缺省 50'},
+        near: {type: 'number', description: '近裁剪面, 缺省 0.1'},
+        far: {type: 'number', description: '远裁剪面, 缺省 2000'},
+      },
+      required: ['position', 'target'],
+      additionalProperties: false,
+    },
+  },
+  required: ['camera'],
   additionalProperties: false,
 }
 
@@ -143,6 +216,7 @@ const COMMON_ERROR_CODES = [
   'OBJECT_NOT_FOUND',
   'INVALID_STATE',
   'CAPABILITY_UNAVAILABLE',
+  'FORBIDDEN',
   'JOB_CANCELLED',
   'INTERNAL_ERROR',
 ] as const
@@ -192,17 +266,6 @@ function requireController() {
   return controller
 }
 
-function assertNoRunningExport(
-  controller: ReturnType<typeof requireController>,
-) {
-  if (controller.isExporting()) {
-    throw new AgentApiError(
-      'INVALID_STATE',
-      '已有导出任务进行中,请先等待完成或取消(jobs.cancel)',
-    )
-  }
-}
-
 function assertVideoRangeWithinSequence(
   runtime: AgentRuntime,
   range: VideoExportArgs['range'],
@@ -225,6 +288,59 @@ export function registerExportCommands(
   registry: AgentCommandRegistry,
   runtime: AgentRuntime,
 ): void {
+  registry.register<CaptureFrameArgs, {jobId: string}>({
+    name: 'exports.captureFrame',
+    kind: 'job',
+    stateDomain: 'session',
+    undoable: 'none',
+    completion: 'loaded',
+    cancelable: true,
+    inputSchema: captureFrameInput,
+    outputSchema: jobIdOutput,
+    jobResultSchema: fileDescriptorSchema,
+    errorCodes: [
+      'API_DISPOSED',
+      'SCENE_UNAVAILABLE',
+      'INVALID_ARGUMENT',
+      'OBJECT_NOT_FOUND',
+      'INVALID_STATE',
+      'CAPABILITY_UNAVAILABLE',
+      'JOB_CANCELLED',
+      'INTERNAL_ERROR',
+    ],
+    validate: validateCaptureFrameArgs,
+    execute: async (args) => captureFrame(runtime, args),
+  })
+
+  registry.register<CreateCaptureTaskArgs, {taskId: string}>({
+    name: 'exports.createCaptureTask',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: createCaptureTaskInput,
+    outputSchema: taskIdSchema,
+    errorCodes: ['API_DISPOSED', 'SCENE_UNAVAILABLE', 'INVALID_ARGUMENT'],
+    validate: validateCreateCaptureTaskArgs,
+    execute: async ({camera}) => createCaptureTask(runtime, camera),
+  })
+
+  registry.register<ReleaseCaptureTaskArgs, {released: true}>({
+    name: 'exports.releaseCaptureTask',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: taskIdSchema,
+    outputSchema: {
+      type: 'object',
+      properties: {released: {type: 'boolean', enum: [true]}},
+      required: ['released'],
+      additionalProperties: false,
+    },
+    errorCodes: ['API_DISPOSED', 'INVALID_ARGUMENT', 'OBJECT_NOT_FOUND'],
+    validate: validateReleaseCaptureTaskArgs,
+    execute: async ({taskId}) => releaseCaptureTask(runtime, taskId),
+  })
+
   registry.register<StillExportArgs, {jobId: string}>({
     name: 'exports.captureStill',
     kind: 'job',
@@ -240,12 +356,12 @@ export function registerExportCommands(
     execute: async (args) => {
       runtime.assertActive()
       const controller = requireController()
+      controller.assertCanStart()
       const cameraKey = resolveCameraKey(
         args,
         controller,
         'exports.captureStill',
       )
-      assertNoRunningExport(controller)
       const {jobId} = runtime.jobs.start<StillExportResult>({
         kind: 'exports.captureStill',
         cancelable: true,
@@ -279,8 +395,8 @@ export function registerExportCommands(
     execute: async (args) => {
       runtime.assertActive()
       const controller = requireController()
+      controller.assertCanStart()
       const cameraKey = resolveCameraKey(args, controller, 'exports.startVideo')
-      assertNoRunningExport(controller)
       assertVideoRangeWithinSequence(runtime, args.range)
       const {jobId} = runtime.jobs.start<VideoExportResult>({
         kind: 'exports.startVideo',

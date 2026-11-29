@@ -1,9 +1,9 @@
 import type {PropTypeConfig_File} from '@dreamerbird/core/types/public'
 import {Package, Trash} from '@dreamerbird/studio/uiComponents/icons'
-import React, {useCallback, useEffect} from 'react'
+import React, {useEffect} from 'react'
 import styled, {css} from 'styled-components'
 import type {ISimplePropEditorReactProps} from './ISimplePropEditorReactProps'
-import type {$FixMe} from '@dreamerbird/core/types/public'
+import {useAssetInput} from './useAssetInput'
 
 const Container = styled.div<{$empty: boolean}>`
   display: flex;
@@ -90,12 +90,14 @@ const DeleteButton = styled.button`
 `
 
 function FilePropEditor({
-  propConfig,
   editingTools,
   value,
   autoFocus,
+  obj,
+  readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_File>) {
   const [previewUrl, setPreviewUrl] = React.useState<string>()
+  const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
 
   useEffect(() => {
     if (value) {
@@ -105,23 +107,11 @@ function FilePropEditor({
     }
   }, [value])
 
-  const onChange = useCallback(
-    async (event: React.ChangeEvent<$FixMe>) => {
-      const file = event.target.files[0]
-      editingTools.permanentlySetValue({type: 'file', id: undefined})
-      const fileId = await editingTools.createAsset(file)
-
-      if (!fileId) {
-        editingTools.permanentlySetValue(value)
-      } else {
-        editingTools.permanentlySetValue({
-          type: 'file',
-          id: fileId,
-        })
-      }
-      event.target.value = null
-    },
-    [editingTools, value],
+  const upload = useAssetInput(
+    obj?.address.projectId,
+    readOnly,
+    editingTools.createAsset,
+    (id) => editingTools.permanentlySetValue({type: 'file', id}),
   )
 
   const empty = !value?.id
@@ -134,14 +124,15 @@ function FilePropEditor({
           empty ? 'Upload file' : `"${value.id}" (Click to upload new file)`
         }
       >
-        <Input type="file" onChange={onChange} autoFocus={autoFocus} />
+        <Input type="file" {...upload} autoFocus={autoFocus} />
         {previewUrl ? <Package /> : <AddFile />}
       </InputLabel>
 
-      {!empty && (
+      {!readOnly && !empty && (
         <DeleteButton
           title="Delete file"
           onClick={() => {
+            if (readOnly) return
             editingTools.permanentlySetValue({type: 'file', id: undefined})
           }}
         >

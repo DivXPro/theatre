@@ -7,7 +7,7 @@ import {useEffect, useRef} from 'react'
 import {useFrame, useThree} from '@react-three/fiber'
 import {onChange, val} from '@dreamerbird/core'
 import type {ISheet, ISheetObject} from '@dreamerbird/core'
-import {Quaternion, Raycaster, Vector2, Vector3} from 'three'
+import {Quaternion, Raycaster, Scene, Vector2, Vector3} from 'three'
 import type {Group} from 'three'
 import {SkeletonRig} from '@dreamerbird/threeik'
 import {createSkeletonControls} from '@dreamerbird/threeik/controls'
@@ -48,6 +48,8 @@ import {
 import type {PoseManipulatorMode} from './poseSession'
 import {registerPoseSessionRig} from '../agent/runtime/poseSessionRuntime'
 import {getExportAnimationTime} from '../videoExport/exportAnimationClock'
+import {applyPose, capturePose} from '../assetLibrary/pose'
+import {useProjectUserEditing} from '../projectUserEditing'
 
 export function PoseModeRig({
   instance,
@@ -70,6 +72,7 @@ export function PoseModeRig({
     enabled: boolean
   } | null
   const invalidate = useThree((s) => s.invalidate)
+  const userEditing = useProjectUserEditing(sheet.address?.projectId)
   const ctlRef = useRef<
     | ReturnType<typeof createFullbodyControls>
     | ReturnType<typeof createLegacyControls>
@@ -94,6 +97,7 @@ export function PoseModeRig({
       clearPoseSession()
       return
     }
+    const baseline = capturePose(instance)
     const frame = preparePoseSession(
       session,
       instance,
@@ -103,6 +107,10 @@ export function PoseModeRig({
     instance.updateMatrixWorld(true)
     if (frame) setPoseSessionFrame(placementKey, frame)
     let orbitWasEnabled: boolean | undefined
+    const inputCanvas = userEditing.readOnly
+      ? document.createElement('canvas')
+      : gl.domElement
+    const controlsScene = inputCanvas === gl.domElement ? scene : new Scene()
     const dragControl = {
       lock() {
         if (!orbitControls || orbitWasEnabled !== undefined) return
@@ -123,7 +131,13 @@ export function PoseModeRig({
       const facing = deriveHumanoidFacing(instance) ?? new Vector3(0, 0, -1)
       const scale = measureSkeletonScale(instance)
       const fullbody = resolveFullbodyRig(instance, facing)
-      const context = {scene, camera, dom: gl.domElement, scale, dragControl}
+      const context = {
+        scene: controlsScene,
+        camera,
+        dom: inputCanvas,
+        scale,
+        dragControl,
+      }
       const ctl = fullbody
         ? createFullbodyControls({
             ...context,
@@ -156,7 +170,7 @@ export function PoseModeRig({
     // 模式(浮动小条按钮同一入口,UI 高亮因此永远同步;直接调 ctl 会让小条瞎)。
     // Esc 未被监听,天然留给 App 退出会话。
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.repeat) return
+      if (ev.repeat || userEditing.readOnly) return
       const target = ev.target as HTMLElement | null
       if (
         target &&
@@ -227,18 +241,29 @@ export function PoseModeRig({
     }
     const cancelSession = () => {
       if (getPoseSession() !== session) return
+      if (userEditing.readOnly) {
+        pressingRef.current = false
+        ctlRef.current?.dispose()
+        ctlRef.current = null
+        dragControl.unlock()
+        applyPose(instance, baseline)
+        instance.updateMatrixWorld(true)
+        invalidate()
+      }
       clearPoseSession()
       if (session.target === 'draft') session.draft.onCancel?.()
     }
     const offExit = onPoseExitRequested((key, action) => {
       if (key !== placementKey || getPoseSession() !== session) return
       if (
+        userEditing.readOnly ||
         action === 'cancel' ||
         (session.target === 'draft' && action !== 'save')
       )
         cancelSession()
       else commitSession(action === 'save')
     })
+    const offCancel = userEditing.onCancel(cancelSession)
 
     // Agent 姿势会话句柄(poses.session.commit/cancel):commit 与 UI 退出
     // 同一提交路径;cancel 不写回,会话清除后姿势应用 effect 把当前值
@@ -255,6 +280,7 @@ export function PoseModeRig({
     invalidate() // 进姿势模式首帧:控制球立刻可见
     return () => {
       unregisterSessionRig()
+      offCancel()
       offExit()
       offMode()
       offPosition?.()
@@ -280,6 +306,7 @@ export function PoseModeRig({
     gl,
     orbitControls,
     invalidate,
+    userEditing,
   ])
 
   // demand 帧循环:按下指针期间逐帧求解+续帧,松开即停
@@ -288,6 +315,7 @@ export function PoseModeRig({
     const raycaster = new Raycaster()
     const ndc = new Vector2()
     const down = (ev: PointerEvent) => {
+      if (userEditing.readOnly) return
       // 只有按中控制球才记脏:isDragging 轮询会漏同帧间隙的按下-拖-松,
       // 由这里兜底;空白/模型身上的按下(含双击空白退出的第一击)不记——
       // 否则转下视角、退出手势本身都会制造幻影提交
@@ -317,7 +345,7 @@ export function PoseModeRig({
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
     }
-  }, [gl, camera, invalidate])
+  }, [gl, camera, invalidate, userEditing])
 
   useFrame((_, delta) => {
     const ctl = ctlRef.current

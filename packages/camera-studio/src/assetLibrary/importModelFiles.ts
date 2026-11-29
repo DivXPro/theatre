@@ -37,6 +37,7 @@ export async function importModelFiles(
   files: File[],
   library: Library = getLibrary(),
   deps?: ImportDeps,
+  beforeWrite?: () => void,
 ): Promise<ModelEntry[]> {
   const before = new Set((await library.listEntries('model')).map((e) => e.id))
   const modelFiles = files.filter((file) =>
@@ -50,6 +51,7 @@ export async function importModelFiles(
   const failedItems = plan.items
     .filter((item) => item.type === 'skip' && !item.duplicate)
     .map(failureOf)
+  beforeWrite?.()
   let executeError: unknown
   try {
     await executeImport(

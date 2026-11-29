@@ -13,7 +13,8 @@ export async function importModelFile(
   file: File,
   library: Library = getLibrary(),
   deps?: ImportDeps,
+  beforeWrite?: () => void,
 ): Promise<ModelEntry> {
-  const [created] = await importModelFiles([file], library, deps)
+  const [created] = await importModelFiles([file], library, deps, beforeWrite)
   return created
 }

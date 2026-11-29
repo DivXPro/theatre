@@ -55,6 +55,7 @@ export type ChordialOptsFn = () => ChordialOpts
 
 export type ChodrialElement = {
   id: string
+  menuProjectId?: string
   returnValue: {
     targetRef: MutableRefObject<$IntentionalAny>
     useDisableTooltip: (disable: boolean) => void

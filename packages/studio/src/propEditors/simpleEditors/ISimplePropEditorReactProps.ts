@@ -10,10 +10,10 @@ export type ISimplePropEditorReactProps<
   editingTools: IEditingTools<TPropTypeConfig['valueType']>
   value: TPropTypeConfig['valueType']
   autoFocus?: boolean
+  readOnly?: boolean
   /**
    * 正在编辑的对象(自定义编辑器用:按对象定位外部数据,如模型骨架族)。
-   * 内置编辑器不消费此字段;面板渲染时总是传入,此处标可选只为不破坏
-   * 既有自定义组件的类型。
+   * 面板渲染时传入,此处保持可选以兼容既有自定义组件。
    */
   obj?: SheetObject
 }

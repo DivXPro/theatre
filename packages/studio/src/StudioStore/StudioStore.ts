@@ -12,6 +12,7 @@ import type {
 import {Atom} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
 import type {Draft} from 'immer'
+import isEqual from 'lodash-es/isEqual'
 import type {OnDiskState} from '@dreamerbird/core/types/private'
 import * as Saaz from '@dreamerbird/saaz'
 import type {ProjectId} from '@dreamerbird/core/types/public'
@@ -51,6 +52,7 @@ export type CommitOrDiscardOrRecapture = {
 export default class StudioStore {
   private readonly _atom: Atom<StudioState>
   readonly atomP: Pointer<StudioState>
+  private readonly _applyingProjectState = new Map<ProjectId, OnDiskState>()
 
   private _saaz: Saaz.SaazFront<
     {$schemaVersion: number},
@@ -150,18 +152,42 @@ export default class StudioStore {
     return this._saaz.tempTransactions.length > 0
   }
 
+  getCommittedProjectState(projectId: ProjectId): OnDiskState | undefined {
+    return this._saaz.committedState.cell.historic?.coreByProject[projectId]
+  }
+
+  applyCommittedProjectState(projectId: ProjectId, state: OnDiskState): void {
+    const previous = this._applyingProjectState.get(projectId)
+    this._applyingProjectState.set(projectId, state)
+    try {
+      this.transaction(({stateEditors}) => {
+        stateEditors.coreByProject.historic.setProjectState({projectId, state})
+      }, false)
+    } finally {
+      if (previous) this._applyingProjectState.set(projectId, previous)
+      else this._applyingProjectState.delete(projectId)
+    }
+  }
+
   subscribeToProjectState(
     projectId: ProjectId,
     listener: (state: OnDiskState) => void,
+    {includeExternalChanges = true}: {includeExternalChanges?: boolean} = {},
   ): () => void {
-    let previous =
-      this._saaz.committedState.cell.historic?.coreByProject[projectId]
+    let previous = this.getCommittedProjectState(projectId)
     return this._saaz.subscribe(
       ({cell}) => {
         const state = cell.historic?.coreByProject[projectId]
-        if (state === previous) return
+        const changed = state !== previous && !isEqual(state, previous)
         previous = state
-        if (state) listener(state)
+        if (
+          changed &&
+          state &&
+          (includeExternalChanges ||
+            !isEqual(state, this._applyingProjectState.get(projectId)))
+        ) {
+          listener(state)
+        }
       },
       {includeTemporaryChanges: false},
     )

@@ -8,7 +8,7 @@
  * 即创建对象、大纲行出现);删除 = forgetObject 清持久数据 + 注册表
  * 移除(组件卸载 → detachObject → 大纲行消失)。
  */
-import {getStudioSync, types as t, val} from '@dreamerbird/core'
+import {types as t, val} from '@dreamerbird/core'
 import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import type {ObjectAddressKey} from '@dreamerbird/core/camera-studio'
 // 内部 Studio 通道:合并事务需要 stateEditors.forgetObject(按地址清持久
@@ -27,7 +27,7 @@ export const CAMERAS_REGISTRY_KEY = 'Cameras'
  */
 export type CameraEntry = {cameraKey: string}
 
-/** 新相机的初始取景(添加时从导演视角捕获,组件挂载后消费) */
+/** 新相机的初始取景。 */
 export type CameraSeed = {
   position: {x: number; y: number; z: number}
   rotation: {x: number; y: number; z: number}
@@ -102,40 +102,39 @@ export function useCamerasList(sheet: ISheet): CameraEntry[] {
   return list
 }
 
-/**
- * 新相机的取景种子:组件挂载前对象还不存在,没法直接写属性——
- * 添加时先把种子存这里,ShotCamera 挂载后消费一次。
- */
-const pendingSeeds = new Map<string, CameraSeed>()
-
-export function stashCameraSeed(cameraKey: string, seed: CameraSeed) {
-  pendingSeeds.set(cameraKey, seed)
-}
-
-export function consumeCameraSeed(cameraKey: string): CameraSeed | undefined {
-  const seed = pendingSeeds.get(cameraKey)
-  pendingSeeds.delete(cameraKey)
-  return seed
-}
-
-/** 添加相机:注册表加一行(App 按清单渲染,组件挂载即创建对象) */
+/** 一次事务提交新相机的注册表行及初始取景。 */
 export function addCameraToRegistry(
   sheet: ISheet,
   entry: CameraEntry,
   seed?: CameraSeed,
 ) {
-  const studio = getStudioSync()
+  const studio = getStudio()
   if (!studio) return
   const registry = getCamerasRegistry(sheet)
   const list = readCameraEntries(registry)
   // 连击/重入防护:同一 cameraKey 已存在就不重复提交
   if (list.some((e) => e.cameraKey === entry.cameraKey)) return
-  const scrub = studio.scrub()
-  scrub.capture(({set}) =>
-    set(registry.props.list, JSON.stringify([...list, entry])),
-  )
-  scrub.commit()
-  if (seed) stashCameraSeed(entry.cameraKey, seed)
+  studio.transaction(({set, stateEditors}) => {
+    set(registry.props.list, JSON.stringify([...list, entry]))
+    if (!seed) return
+
+    const {setValueOfCompoundProp} =
+      stateEditors.coreByProject.historic.sheetsById.staticOverrides.byObject
+    const address = {
+      ...sheet.address,
+      objectKey: entry.cameraKey as ObjectAddressKey,
+    }
+    setValueOfCompoundProp({
+      ...address,
+      pathToProp: ['position'],
+      value: seed.position,
+    })
+    setValueOfCompoundProp({
+      ...address,
+      pathToProp: ['rotation'],
+      value: seed.rotation,
+    })
+  })
 }
 
 /**
@@ -151,8 +150,6 @@ export function addCameraToRegistry(
 export function removeCamera(sheet: ISheet, entry: CameraEntry) {
   const studio = getStudio()
   if (!studio) return
-  // 没来得及挂载消费掉的取景种子一并清掉,不留残留
-  pendingSeeds.delete(entry.cameraKey)
   const registry = getCamerasRegistry(sheet)
   const list = readCameraEntries(registry)
   studio.transaction(({set, stateEditors}) => {

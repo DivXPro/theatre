@@ -1,29 +1,24 @@
 import React from 'react'
-import {usePrism, useVal} from '@dreamerbird/react'
+import {usePrism} from '@dreamerbird/react'
 import type {ChodrialElement, ChordialOpts} from './chordialInternals'
 import {contextActor, contextStatus} from './contextActor'
 import ContextMenu from '@dreamerbird/studio/uiComponents/simpleContextMenu/ContextMenu/ContextMenu'
 import {val} from '@dreamerbird/dataverse'
 
 export const ContextOverlay: React.FC<{}> = () => {
-  const currentStatus = useVal(contextStatus)
-
   const s = usePrism(():
     | undefined
     | {
-        originalMoseEvent: MouseEvent
+        originalMouseEvent: MouseEvent
         opts: ChordialOpts
         element: ChodrialElement
+        canSelect?: () => boolean
       } => {
     const status = val(contextStatus)
     if (!status) return undefined
     const optsFn = val(status.element.atom.pointer.optsFn)
     const opts = optsFn()
-    return {
-      opts,
-      originalMoseEvent: status.originalMouseEvent,
-      element: status.element,
-    }
+    return {...status, opts}
   }, [])
 
   if (!s) return null
@@ -32,7 +27,8 @@ export const ContextOverlay: React.FC<{}> = () => {
     <ContextMenu
       items={s.opts.items}
       displayName={s.opts.menuTitle ?? s.opts.title}
-      clickPoint={s.originalMoseEvent}
+      clickPoint={s.originalMouseEvent}
+      canSelect={s.canSelect}
       onRequestClose={() => {
         contextActor.send({type: 'requestClose', element: s.element})
       }}

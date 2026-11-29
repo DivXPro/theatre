@@ -1,5 +1,6 @@
 import {previewWidth} from './pipLayout'
 import {PerspectiveCamera, useCurrentSheet} from '@dreamerbird/r3f'
+import {useProjectUserEditing} from './projectUserEditing'
 import {getStudioSync, types as t, val} from '@dreamerbird/core'
 import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import React, {
@@ -44,7 +45,7 @@ import {
 } from './CameraPath'
 import {resolveBoundPathKey} from './pathBinding'
 import {getPathsRegistry, readPathEntries, usePathsList} from './pathRegistry'
-import {consumeCameraSeed, registerShotCameraObject} from './cameraRegistry'
+import {registerShotCameraObject} from './cameraRegistry'
 import {
   resolveAimTarget,
   aimTargetOptions,
@@ -348,6 +349,8 @@ export function ShotCamera({
   /** 右键相机:弹出相机菜单 */
   onCameraContextMenu?: (x: number, y: number) => void
 }) {
+  const sheet = useCurrentSheet()!
+  const userEditing = useProjectUserEditing(sheet.address?.projectId)
   // true = 镜头视角全屏(主相机让位);false = 编辑视角,右下角画中画
   const makeDefault = shotView && isActive
   const camRef = useRef<PerspectiveCameraImpl>(null!)
@@ -383,28 +386,12 @@ export function ShotCamera({
     [cameraKey, cameraObjRef],
   )
 
-  // 新相机落地即取景:添加时从导演视角捕获的种子(机位/朝向),
-  // 挂载后消费一次——此后相机数据归面板/拖拽/时间轴管,种子不再介入。
-  // 结束时通知 Agent 挂载等待者(cameras.create 的 completion:mounted);
-  // 没有 seed 的恢复对象同样通知,不重复写值
+  // 通知 Agent 挂载等待者(cameras.create 的 completion:mounted)。
   useLayoutEffect(() => {
-    const seed = consumeCameraSeed(cameraKey)
-    const camObj = cameraObjRef.current
-    if (seed && camObj) {
-      const studio = getStudioSync()
-      if (studio) {
-        const scrub = studio.scrub()
-        scrub.capture(({set}) => {
-          set(camObj.props.position, seed.position)
-          set(camObj.props.rotation, seed.rotation)
-        })
-        scrub.commit()
-      }
-    }
     // cameraObjRef 是稳定引用;子组件(editable)的 layout
     // effect 先跑,到这里 objRef 已填好(Agent 登记也在那完成)
     notifyCameraReady(cameraKey)
-  }, [cameraKey])
+  }, [sheet, cameraKey])
 
   // 卸载即清空 App 侧的对象引用:editable 只填不清,注册表移除相机后
   // ref 若仍指向已删除的对象,播种/再删除等逻辑会读到失效数据。
@@ -427,7 +414,6 @@ export function ShotCamera({
   // 相机拖了也不生效,干脆不登记选中 gizmo——箭头和 G 抓取
   // 都不出现,从源头消灭"拖了没反应、数据还悄悄岔开"的假动作。
   // 空路径驱动自动回退手动,不锁
-  const sheet = useCurrentSheet()!
   // 「绑定路径」下拉的选项函数在面板渲染时调用(非 React 上下文),
   // 把当前 sheet 喂给模块级 pathBindingOptions
   useEffect(() => {
@@ -474,7 +460,7 @@ export function ShotCamera({
   useEffect(() => {
     const prev = prevBoundKeyRef.current
     prevBoundKeyRef.current = boundKey
-    if (prev === null || boundKey !== null) return
+    if (prev === null || boundKey !== null || userEditing.readOnly) return
     const obj = cameraObjRef.current
     const studio = getStudioSync()
     if (!obj || !studio) return
@@ -499,7 +485,7 @@ export function ShotCamera({
       if (pathKey !== '') set(obj.props.pathKey, '')
     })
     scrub.commit()
-  }, [boundKey, cameraObjRef])
+  }, [boundKey, cameraObjRef, userEditing])
 
   // 朝向绑定:aimTarget 下拉选目标(对齐 Blender Track To 的目标槽)。
   // tracking = 目标存在且可解析;目标被删/选「无」→ 定格当前朝向进
@@ -525,7 +511,7 @@ export function ShotCamera({
     const prev = prevTrackingRef.current
     prevTrackingRef.current = tracking
     // prev=null 是挂载首次跑(持久态恢复):rotation 本来就是对的,跳过
-    if (prev !== true || tracking) return
+    if (prev !== true || tracking || userEditing.readOnly) return
     const cam = camRef.current
     const obj = cameraObjRef.current
     const studio = getStudioSync()
@@ -557,7 +543,7 @@ export function ShotCamera({
     const scrub = studio.scrub()
     scrub.capture(({set}) => set(obj.props.rotation, {x: e.x, y: e.y, z: e.z}))
     scrub.commit()
-  }, [tracking, cameraObjRef, boundKey, boundMeta])
+  }, [tracking, cameraObjRef, boundKey, boundMeta, userEditing])
 
   // 选中后挂三轴移动箭头:摄像机本体可拖(机位被路径接管时
   // 相机除外,见上)。视锥有自己的选中高亮(整套变橙),不再画包围盒

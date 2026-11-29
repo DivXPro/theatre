@@ -23,9 +23,10 @@ import type {Group, Mesh, MeshBasicMaterial} from 'three'
 import {invalidate, useFrame} from '@react-three/fiber'
 import type {ThreeEvent} from '@react-three/fiber'
 import {translate} from '@dreamerbird/studio/i18n'
+import {useProjectUserEditing} from './projectUserEditing'
 import {registerEditorOnly} from './editorOnly'
 import {useSelectionGizmoTarget} from './PlacementManager'
-import {consumeAnchorSeed, useAnchorsList} from './anchorsRegistry'
+import {useAnchorsList} from './anchorsRegistry'
 import {
   anchorParentOptionsFor,
   detachAnchorMesh,
@@ -96,6 +97,7 @@ export function Anchors({
       {anchorKeys.map((key) => (
         <AnchorObject
           key={key}
+          sheet={sheet}
           anchorKey={key}
           shotView={shotView}
           homeRef={homeRef}
@@ -131,16 +133,19 @@ function createAnchorAxesGeometry(): BufferGeometry {
 }
 
 function AnchorObject({
+  sheet,
   anchorKey,
   shotView,
   homeRef,
   objRef,
 }: {
+  sheet: ISheet
   anchorKey: string
   shotView: boolean
   homeRef: MutableRefObject<import('three').Group | null>
   objRef: MutableRefObject<ISheetObject<any> | undefined>
 }) {
+  const userEditing = useProjectUserEditing(sheet.address?.projectId)
   // 锚点节点:Group 包一根线段几何(Plain Axes 视觉);挂载/脱离/
   // gizmo 附着只认 Object3D,不挑几何类型
   const nodeRef = useRef<Group>(null!)
@@ -180,22 +185,10 @@ function AnchorObject({
     invalidate()
   }, [selected])
 
-  // 新锚点落地:消费位置种子(顶栏添加时从导演视角捕获)。
-  // 结束时通知 Agent 挂载等待者(anchors.create 的 completion:mounted);
-  // 没有 seed 的恢复对象同样通知,不重复写值
+  // 通知 Agent 挂载等待者(anchors.create 的 completion:mounted)。
   useLayoutEffect(() => {
-    const seed = consumeAnchorSeed(anchorKey)
-    const obj = objRef.current
-    if (seed && obj) {
-      const studio = getStudioSync()
-      if (studio) {
-        const scrub = studio.scrub()
-        scrub.capture(({set}) => set(obj.props.position, seed.position))
-        scrub.commit()
-      }
-    }
     notifyAnchorReady(anchorKey)
-  }, [anchorKey])
+  }, [sheet, anchorKey])
 
   // 登记运行时对象(瞄准解析 anchor:)与选中 gizmo;卸载清理
   // 体内先捕获 node:passive cleanup 执行时 React 已把 ref 置 null
@@ -281,7 +274,7 @@ function AnchorObject({
         Math.abs(persisted.x - world.x) < 1e-6 &&
         Math.abs(persisted.y - world.y) < 1e-6 &&
         Math.abs(persisted.z - world.z) < 1e-6
-      if (!samePosition) {
+      if (!samePosition && !userEditing.readOnly) {
         const scrub = studio.scrub()
         scrub.capture(({set}) =>
           set(obj.props.position, {x: world.x, y: world.y, z: world.z}),
@@ -312,7 +305,7 @@ function AnchorObject({
       Math.abs(persisted.x - local.x) < 1e-6 &&
       Math.abs(persisted.y - local.y) < 1e-6 &&
       Math.abs(persisted.z - local.z) < 1e-6
-    if (!samePosition) {
+    if (!samePosition && !userEditing.readOnly) {
       const scrub = studio.scrub()
       scrub.capture(({set}) =>
         set(obj.props.position, {x: local.x, y: local.y, z: local.z}),
@@ -323,7 +316,7 @@ function AnchorObject({
     // 不会出现"推进了却什么都没做"的假成功
     prevParentRef.current = parentId
     boundParentRef.current = {parentId}
-  }, [parentId])
+  }, [parentId, userEditing])
 
   // 绑定重试循环:异步目标(放置模型/骨骼锚点,Suspense 加载完才注册)
   // 在刷新/撤销恢复绑定时,上面的 effect 解析失败不推进,由这里每帧补建。
@@ -368,8 +361,15 @@ function AnchorObject({
       return
     const obj = objRef.current
     const node = nodeRef.current
+    if (!obj || !node) return
+    if (userEditing.readOnly) {
+      homeRef.current?.add(node)
+      boundParentRef.current = null
+      invalidate()
+      return
+    }
     const studio = getStudioSync()
-    if (!obj || !node || !studio) return
+    if (!studio) return
     const world = node.getWorldPosition(new Vector3())
     homeRef.current?.add(node)
     const scrub = studio.scrub()
@@ -397,6 +397,7 @@ function AnchorObject({
       additionalProps={anchorPropsFor(anchorKey)}
       onClick={select}
       onContextMenu={(event) => {
+        if (userEditing.readOnly) return
         event.stopPropagation()
         event.nativeEvent.preventDefault()
         select(event)

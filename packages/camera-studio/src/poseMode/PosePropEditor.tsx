@@ -36,6 +36,11 @@ import {
   type ISimplePropEditorReactProps,
 } from '@dreamerbird/studio/camera-studio'
 import type {ISheetObject} from '@dreamerbird/core'
+import {
+  useProjectReadOnly,
+  useProjectUserEditing,
+  useUserEditDialog,
+} from '../projectUserEditing'
 import {getLibrary, useLibraryEntries} from '../assetLibrary/library'
 import {useModelThumbUrl} from '../assetLibrary/useModelThumbUrl'
 import type {PoseEntry} from '../assetLibrary/types'
@@ -78,7 +83,9 @@ const PosePropEditor: React.FC<EditorProps> = ({editingTools, value, obj}) => {
   const {t} = useI18n()
   const poseEntries = useLibraryEntries('pose') as PoseEntry[]
   // 内置姿势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
-  const [pickerOpen, setPickerOpen] = useState(false)
+  const userEditing = useProjectUserEditing(obj?.address?.projectId)
+  const readOnly = useProjectReadOnly(userEditing)
+  const picker = useUserEditDialog(userEditing)
   // 值区域 hover 态:对齐 BasicStringInput(静态透明无边框,hover 出底出边)
   // 停靠框打开期间持父弹框锁:本编辑器也会渲染在时间轴帧弹框里,帧弹框
   // 有「挪远/点外部自动关」;停靠框 portal 到 body 不在其 DOM 内,不持锁
@@ -86,10 +93,10 @@ const PosePropEditor: React.FC<EditorProps> = ({editingTools, value, obj}) => {
   // 颜色选择器的二级弹框赖同一机制存活。属性面板场景拿到默认空锁,零影响
   const parentPopoverLock = useContext(PopoverAutoCloseLock)
   useEffect(() => {
-    if (!pickerOpen) return
+    if (!picker.open) return
     const held = parentPopoverLock.takeFocus()
     return () => held.releaseFocus()
-  }, [pickerOpen, parentPopoverLock])
+  }, [picker.open, parentPopoverLock])
   // 编辑器所属对象的骨架族(obj → placement → 模型库条目),用于过滤异族预设;
   // 条目本体也留一份——「T 姿势」项的缩略图就用模型自己的图(模型图就是
   // 按绑定/T 姿势渲染的,语义正好)
@@ -145,6 +152,7 @@ const PosePropEditor: React.FC<EditorProps> = ({editingTools, value, obj}) => {
   // 选后不关框(2026-10-05 与用户对齐):框留着可连续换姿势看效果,
   // 高亮随值刷新;关闭走 ✕/Esc
   const handlePick = (key: string): void => {
+    if (!picker.canApply()) return
     editingTools.permanentlySetValue(
       key === 'bind' ? '' : serializeLibPose(key.slice(4)),
     )
@@ -158,18 +166,20 @@ const PosePropEditor: React.FC<EditorProps> = ({editingTools, value, obj}) => {
       <div
         data-testid="PosePropValue"
         title={poseDisplayText({poseJson, libEntries: poseEntries, nameOf, t})}
-        onClick={() => setPickerOpen(true)}
+        aria-disabled={readOnly}
+        onClick={picker.show}
         className="cs-pose-value"
       >
         {poseDisplayText({poseJson, libEntries: poseEntries, nameOf, t})}
       </div>
-      {pickerOpen &&
+      {picker.open &&
+        !readOnly &&
         createPortal(
           <Picker
             options={options}
             current={current}
             onPick={handlePick}
-            onClose={() => setPickerOpen(false)}
+            onClose={picker.close}
           />,
           // 宿主可配 portal 容器(ui.portalContainer),缺省挂 document.body
           getUiConfig().portalContainer ?? document.body,
@@ -205,6 +215,8 @@ function isSkeletalAnimationAt(object: ISheetObject<any>, position: number) {
 export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
   const {t} = useI18n()
   const object = props.obj?.publicApi
+  const userEditing = useProjectUserEditing(object?.address?.projectId)
+  const readOnly = useProjectReadOnly(userEditing)
   const placement = usePoseEditorPlacement(object)
   const session = usePoseSession()
   const editing = session?.target === 'static' && session.key === placement.key
@@ -226,14 +238,20 @@ export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
         <button
           className="cs-pose-pose-row-button"
           type="button"
-          onClick={requestPoseSave}
+          disabled={readOnly}
+          onClick={() => {
+            if (!userEditing.readOnly) requestPoseSave()
+          }}
         >
           {t('pg.pose.saveDefault')}
         </button>
         <button
           className="cs-pose-pose-row-button"
           type="button"
-          onClick={requestPoseCancel}
+          disabled={readOnly}
+          onClick={() => {
+            if (!userEditing.readOnly) requestPoseCancel()
+          }}
         >
           {t('pg.pose.cancelEdit')}
         </button>
@@ -265,9 +283,10 @@ export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
       <button
         className="cs-pose-pose-row-button"
         type="button"
-        disabled={!placement.supported}
+        disabled={readOnly || !placement.supported}
         onClick={() => {
-          if (placement.key) enterPoseSession(placement.key, 'static')
+          if (!userEditing.readOnly && placement.key)
+            enterPoseSession(placement.key, 'static')
         }}
       >
         {t('pg.pose.editDefault')}
@@ -299,6 +318,8 @@ function ScenePoseRow({
 }: EditorProps & {keyframePosition?: number}): React.ReactElement {
   const {t} = useI18n()
   const object = obj?.publicApi
+  const userEditing = useProjectUserEditing(object?.address?.projectId)
+  const readOnly = useProjectReadOnly(userEditing)
   const placement = usePoseEditorPlacement(object)
   const session = usePoseSession()
   const {coverage, label} = usePrism(() => {
@@ -333,14 +354,20 @@ function ScenePoseRow({
           <button
             className="cs-pose-pose-row-button"
             type="button"
-            onClick={requestPoseSave}
+            disabled={readOnly}
+            onClick={() => {
+              if (!userEditing.readOnly) requestPoseSave()
+            }}
           >
             {t('pg.pose.saveScene')}
           </button>
           <button
             className="cs-pose-pose-row-button"
             type="button"
-            onClick={requestPoseCancel}
+            disabled={readOnly}
+            onClick={() => {
+              if (!userEditing.readOnly) requestPoseCancel()
+            }}
           >
             {t('pg.pose.cancelEdit')}
           </button>
@@ -350,11 +377,11 @@ function ScenePoseRow({
           className="cs-pose-pose-row-button"
           type="button"
           data-testid="ScenePoseDiamond"
-          disabled={!placement.supported}
+          disabled={readOnly || !placement.supported}
           aria-label={action}
           title={action}
           onClick={() => {
-            if (placement.key)
+            if (!userEditing.readOnly && placement.key)
               enterPoseSession(placement.key, 'scene', keyframePosition)
           }}
         >

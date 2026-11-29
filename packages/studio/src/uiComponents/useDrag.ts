@@ -6,6 +6,7 @@ import {usePointerCapturing} from '@dreamerbird/studio/UIRoot/PointerCapturing'
 import noop from '@dreamerbird/utils/noop'
 import {isSafari} from './isSafari'
 import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
+import {getProjectUserEditing} from '@dreamerbird/studio/projectUserEditing'
 
 export enum MouseButton {
   Left = 0,
@@ -92,6 +93,7 @@ export type DragOpts = {
    * but when defined, we can allow the handler to return false to indicate ignore this dragging
    */
   onDragStart: (event: MouseEvent) => false | DragHandlers
+  projectId?: string | ((event: MouseEvent) => string | undefined)
   buttons?:
     | [MouseButton]
     | [MouseButton, MouseButton]
@@ -180,6 +182,15 @@ export default function useDrag(
   const [isDraggingRef, isDragging] = useRefAndState(false)
   useLayoutEffect(() => {
     if (!target) return
+    let unsubscribeCancel: (() => void) | undefined
+    let suppressClick = false
+    const root = target.getRootNode()
+    const pointerLockRoot = root instanceof ShadowRoot ? root : document
+    const releasePointerLock = () => {
+      if (isPointerLockUsed && pointerLockRoot.pointerLockElement === target) {
+        document.exitPointerLock()
+      }
+    }
     const ensureIsDraggingUpToDateForReactLifecycle = () => {
       const isDragging =
         stateRef.current.domDragStarted && stateRef.current.detection.detected
@@ -204,7 +215,10 @@ export default function useDrag(
           DRAG_DETECTION_DISTANCE_THRESHOLD
         ) {
           if (isPointerLockUsed) {
-            target.requestPointerLock()
+            const request = target.requestPointerLock()
+            void Promise.resolve(request).then(() => {
+              if (!stateRef.current.domDragStarted) releasePointerLock()
+            }, noop)
           }
 
           stateStarted.detection = {
@@ -247,7 +261,7 @@ export default function useDrag(
       const dragHappened = stateRef.current.detection.detected
       stateRef.current = {domDragStarted: false}
 
-      if (opts.shouldPointerLock && !isSafari) document.exitPointerLock()
+      releasePointerLock()
 
       callbacksRef.current.onDragEnd(dragHappened)
 
@@ -272,12 +286,34 @@ export default function useDrag(
     }
 
     const removeDragListeners = () => {
+      unsubscribeCancel?.()
+      unsubscribeCancel = undefined
       capturedPointerRef.current?.release()
+      capturedPointerRef.current = undefined
       document.removeEventListener('mousemove', dragHandler)
       document.removeEventListener('mouseup', dragEndHandler)
     }
 
+    const cancelDrag = () => {
+      if (!stateRef.current.domDragStarted) return
+
+      suppressClick = true
+      removeDragListeners()
+      stateRef.current = {domDragStarted: false}
+
+      releasePointerLock()
+
+      callbacksRef.current.onDragEnd(false)
+      ensureIsDraggingUpToDateForReactLifecycle()
+    }
+
     const preventUnwantedClick = (event: MouseEvent) => {
+      if (suppressClick) {
+        suppressClick = false
+        event.stopPropagation()
+        event.preventDefault()
+        return
+      }
       if (optsRef.current.disabled) return
       if (!stateRef.current.domDragStarted) return
       if (stateRef.current.detection.detected) {
@@ -294,11 +330,18 @@ export default function useDrag(
     }
 
     const dragStartHandler = (event: MouseEvent) => {
-      // defensively release
-      capturedPointerRef.current?.release()
+      if (stateRef.current.domDragStarted) return
 
       const opts = optsRef.current
       if (opts.disabled === true) return
+      const projectId =
+        typeof opts.projectId === 'function'
+          ? opts.projectId(event)
+          : opts.projectId
+      const editing =
+        projectId === undefined ? undefined : getProjectUserEditing(projectId)
+      const canEdit = editing?.guard()
+      if (canEdit && !canEdit()) return
 
       const acceptedButtons: MouseButton[] = opts.buttons ?? [MouseButton.Left]
 
@@ -308,6 +351,10 @@ export default function useDrag(
 
       if (returnOfOnDragStart === false) {
         // we should ignore the gesture
+        return
+      }
+      if (canEdit && !canEdit()) {
+        returnOfOnDragStart.onDragEnd?.(false)
         return
       }
 
@@ -334,9 +381,11 @@ export default function useDrag(
       ensureIsDraggingUpToDateForReactLifecycle()
 
       addDragListeners()
+      unsubscribeCancel = editing?.onCancel(cancelDrag)
     }
 
     const onMouseDown = (e: MouseEvent) => {
+      suppressClick = false
       dragStartHandler(e)
     }
 
@@ -344,7 +393,9 @@ export default function useDrag(
     target.addEventListener('click', preventUnwantedClick as $FixMe)
 
     return () => {
+      if (unsubscribeCancel) cancelDrag()
       removeDragListeners()
+      releasePointerLock()
       target.removeEventListener('mousedown', onMouseDown as $FixMe)
       target.removeEventListener('click', preventUnwantedClick as $FixMe)
 
@@ -354,7 +405,7 @@ export default function useDrag(
       stateRef.current = {domDragStarted: false}
       ensureIsDraggingUpToDateForReactLifecycle()
     }
-  }, [target])
+  }, [target, isPointerLockUsed])
 
   useCssCursorLock(
     isDragging && !!opts.lockCSSCursorTo,

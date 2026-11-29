@@ -9,6 +9,7 @@ import type Sequence from '@dreamerbird/core/sequences/Sequence'
 import memoizeFn from '@dreamerbird/utils/memoizeFn'
 import type {IPlaybackRange} from '@dreamerbird/core/types/public'
 import {getSequenceEditorView} from '@dreamerbird/studio/panels/SequenceEditorPanel/additionalRows'
+import {hasReadOnlyProjects} from '@dreamerbird/studio/projectUserEditing'
 
 let playPauseKeyboardShortcutIsEnabled = true
 export function disablePlayPauseKeyboardShortcut() {
@@ -39,6 +40,11 @@ export default function useKeyboardShortcuts() {
 
       if (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ') {
         if (cmdIsDown(e)) {
+          if (hasReadOnlyProjects()) {
+            e.preventDefault()
+            e.stopPropagation()
+            return
+          }
           if (e.shiftKey === true) {
             studio.redo()
           } else {

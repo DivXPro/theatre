@@ -124,7 +124,9 @@ async function seekFrame(
   sequence: ISequence,
   timeMs: number,
   advanceTimestampMs: number,
+  signal: AbortSignal,
 ): Promise<void> {
+  assertNotAborted(signal)
   sequence.pause()
   sequence.position = timeMs / 1000
 
@@ -132,8 +134,10 @@ async function seekFrame(
   // onThisOrNextTick 中排队的 prism 订阅都已执行。
   getCoreTicker().tick(advanceTimestampMs)
   await Promise.resolve()
+  assertNotAborted(signal)
   getCoreTicker().tick(advanceTimestampMs)
 
+  assertNotAborted(signal)
   setExportAnimationTime(timeMs / 1000)
   // 手动推进 R3F:执行 CameraPath / ShotCamera / PlacementManager 的
   // useFrame,但 frameloop 已切到 never,不会和编辑器自动帧互相覆盖。
@@ -226,7 +230,7 @@ export function startStillExport(
         args.options.height,
       )
       args.onProgress?.(0)
-      await seekFrame(args.context, args.sequence, timeMs, 0)
+      await seekFrame(args.context, args.sequence, timeMs, 0, combined.signal)
       assertNotAborted(combined.signal)
       const pixels = frameRenderer.render(args.context.scene, args.camera)
       args.onProgress?.(0.5)
@@ -390,6 +394,7 @@ export function startVideoExport(
           args.sequence,
           timeMs,
           frameIndex * (1000 / args.fps),
+          combined.signal,
         )
         assertNotAborted(combined.signal)
         const pixels = frameRenderer.render(args.context.scene, args.camera)

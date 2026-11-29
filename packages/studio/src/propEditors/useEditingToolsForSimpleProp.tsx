@@ -22,11 +22,18 @@ import NextPrevKeyframeCursors from './NextPrevKeyframeCursors'
 import type {ContextMenuItem} from '@dreamerbird/studio/uiComponents/chordial/chordialInternals'
 import {__private} from '@dreamerbird/core'
 import type {$IntentionalAny} from '@dreamerbird/core/types/public'
+import {
+  getProjectUserEditing,
+  isProjectReadOnly,
+  useProjectReadOnly,
+  useProjectUserEditingCancel,
+} from '@dreamerbird/studio/projectUserEditing'
 
 const {isPropConfSequencable} = __private.propTypeUtils
 
 interface EditingToolsCommon<T> {
   value: T
+  readOnly: boolean
   beingScrubbed: boolean
   contextMenuItems: Array<ContextMenuItem>
   /** e.g. `< • >` or `<   >` for {@link EditingToolsSequenced} */
@@ -82,11 +89,16 @@ function createPrism<T extends SerializablePrimitive>(
       'editPropValue',
       () => {
         let currentScrub: Scrub | null = null
+        let currentGuard: (() => boolean) | null = null
 
         return {
           temporarilySetValue(v: T): void {
+            if (isProjectReadOnly(obj.address.projectId)) return
             if (!currentScrub) {
               currentScrub = getStudio()!.scrub()
+              currentGuard = getProjectUserEditing(
+                obj.address.projectId,
+              ).guard()
             }
             currentScrub.capture((api) => {
               api.set(pointerToProp, v)
@@ -97,15 +109,24 @@ function createPrism<T extends SerializablePrimitive>(
               currentScrub.discard()
               currentScrub = null
             }
+            currentGuard = null
           },
           permanentlySetValue(v: T): void {
             if (currentScrub) {
+              if (!currentGuard?.()) {
+                currentScrub.discard()
+                currentScrub = null
+                currentGuard = null
+                return
+              }
               currentScrub.capture((api) => {
                 api.set(pointerToProp, v)
               })
               currentScrub.commit()
               currentScrub = null
+              currentGuard = null
             } else {
+              if (isProjectReadOnly(obj.address.projectId)) return
               getStudio()!.transaction((api) => {
                 api.set(pointerToProp, v)
               })
@@ -143,6 +164,7 @@ function createPrism<T extends SerializablePrimitive>(
       ...editPropValue,
       ...editAssets,
       value: final,
+      readOnly: false,
       beingScrubbed,
       contextMenuItems,
       controlIndicators: <></>,
@@ -261,7 +283,10 @@ function createPrism<T extends SerializablePrimitive>(
         }
 
         const nextPrevKeyframeCursors = (
-          <NextPrevKeyframeCursors {...controls} />
+          <NextPrevKeyframeCursors
+            {...controls}
+            projectId={obj.address.projectId}
+          />
         )
 
         const ret: EditingToolsSequenced<T> = {
@@ -373,7 +398,22 @@ export function useEditingToolsForSimplePropInDetailsPanel<
   propConfig: PropTypeConfig_AllSimples,
 ): EditingTools<T> {
   const der = getPrism(pointerToProp, obj, propConfig)
-  return usePrismInstance(der)
+  const tools = usePrismInstance(der)
+  const readOnly = useProjectReadOnly(obj.address.projectId)
+  useProjectUserEditingCancel(obj.address.projectId, () => {
+    tools.discardTemporaryValue()
+  })
+
+  if (!readOnly) return {...tools, readOnly: false}
+
+  return {
+    ...tools,
+    readOnly: true,
+    temporarilySetValue() {},
+    permanentlySetValue() {},
+    createAsset: async () => null,
+    contextMenuItems: [],
+  }
 }
 
 type Shade =

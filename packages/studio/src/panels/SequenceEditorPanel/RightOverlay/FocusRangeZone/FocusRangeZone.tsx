@@ -229,6 +229,8 @@ function usePanelDragZoneGestureHandlers(
 
     return {
       debugName: 'FocusRangeZone',
+      projectId: (event) =>
+        event.shiftKey ? val(layoutP.sheet.address.projectId) : undefined,
       onDragStart(event) {
         const [_mode, currentGestureHandlers] = event.shiftKey
           ? [

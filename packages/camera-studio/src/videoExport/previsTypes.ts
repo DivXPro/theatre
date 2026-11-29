@@ -6,6 +6,12 @@
  * 边界与默认值,保证 Agent / UI 两个入口语义一致。
  */
 import {AgentApiError} from '../agent/errors'
+import type {Vec3} from '../agent/types'
+import {
+  requireFiniteNumber,
+  requireString,
+  requireVec3,
+} from '../agent/validation'
 
 /** styled 保留工程材质;clay 使用导出期临时白模覆盖 */
 export type ExportRenderMode = 'styled' | 'clay'
@@ -35,6 +41,26 @@ export type StillExportArgs = ExportRenderArgs & {
   /** 毫秒;缺省当前播放头,越界由导出核心 clamp */
   timeMs?: number
 }
+
+export type CaptureCameraReference =
+  | {key: string; taskId?: never}
+  | {taskId: string; key?: never}
+
+export type CaptureFrameArgs = Omit<ExportRenderArgs, 'cameraId'> & {
+  camera: CaptureCameraReference
+  timeMs: number
+}
+
+export type RuntimeCaptureCameraOptions = {
+  position: Vec3
+  target: Vec3
+  fov?: number
+  near?: number
+  far?: number
+}
+
+export type CreateCaptureTaskArgs = {camera: RuntimeCaptureCameraOptions}
+export type ReleaseCaptureTaskArgs = {taskId: string}
 
 /** exports.startVideo 参数 */
 export type VideoExportArgs = ExportRenderArgs & {
@@ -207,6 +233,93 @@ export function validateStillExportArgs(value: unknown): StillExportArgs {
     args.timeMs = value.timeMs
   }
   return args
+}
+
+export function validateCaptureFrameArgs(value: unknown): CaptureFrameArgs {
+  if (!isRecord(value)) invalid('参数必须是对象')
+  assertKnownKeys(
+    value,
+    [
+      'camera',
+      'timeMs',
+      'renderMode',
+      'output',
+      'aspectRatio',
+      'clayColor',
+      'background',
+    ],
+    'exports.captureFrame',
+  )
+  const reference = value.camera
+  if (!isRecord(reference)) invalid('camera 必须是 {key} 或 {taskId}')
+  const referenceKeys = Object.keys(reference)
+  const [referenceKind] = referenceKeys
+  if (
+    referenceKeys.length !== 1 ||
+    (referenceKind !== 'key' && referenceKind !== 'taskId')
+  ) {
+    invalid('camera 必须是 {key} 或 {taskId}')
+  }
+  const camera: CaptureCameraReference =
+    referenceKind === 'key'
+      ? {key: requireString(reference, 'key')}
+      : {taskId: requireString(reference, 'taskId')}
+  const timeMs = requireFiniteNumber(value.timeMs, 'timeMs')
+  if (timeMs < 0) invalid('timeMs 必须大于或等于 0')
+  return {...parseRenderArgs(value, 'exports.captureFrame'), camera, timeMs}
+}
+
+export function validateCreateCaptureTaskArgs(
+  value: unknown,
+): CreateCaptureTaskArgs {
+  if (!isRecord(value)) invalid('参数必须是对象')
+  assertKnownKeys(value, ['camera'], 'exports.createCaptureTask')
+  const camera = value.camera
+  if (!isRecord(camera)) invalid('camera 必须是对象')
+  assertKnownKeys(
+    camera,
+    ['position', 'target', 'fov', 'near', 'far'],
+    'camera',
+  )
+  for (const field of ['position', 'target'] as const) {
+    const vector = camera[field]
+    if (!isRecord(vector)) invalid(`camera.${field} 必须是 {x,y,z}`)
+    assertKnownKeys(vector, ['x', 'y', 'z'], `camera.${field}`)
+  }
+  const position = requireVec3(camera.position, 'camera.position')
+  const target = requireVec3(camera.target, 'camera.target')
+  const directionLengthSquared =
+    (target.x - position.x) ** 2 +
+    (target.y - position.y) ** 2 +
+    (target.z - position.z) ** 2
+  if (
+    !(directionLengthSquared > 0 && Number.isFinite(directionLengthSquared))
+  ) {
+    invalid('camera.position 和 camera.target 必须形成有效的观察方向')
+  }
+  const fov =
+    camera.fov === undefined
+      ? 50
+      : requireFiniteNumber(camera.fov, 'camera.fov')
+  const near =
+    camera.near === undefined
+      ? 0.1
+      : requireFiniteNumber(camera.near, 'camera.near')
+  const far =
+    camera.far === undefined
+      ? 2000
+      : requireFiniteNumber(camera.far, 'camera.far')
+  if (!(fov > 0 && fov < 180)) invalid('camera.fov 必须在 0 到 180 度之间')
+  if (!(near > 0 && far > near)) invalid('相机裁剪面必须满足 0 < near < far')
+  return {camera: {position, target, fov, near, far}}
+}
+
+export function validateReleaseCaptureTaskArgs(
+  value: unknown,
+): ReleaseCaptureTaskArgs {
+  if (!isRecord(value)) invalid('参数必须是对象')
+  assertKnownKeys(value, ['taskId'], 'exports.releaseCaptureTask')
+  return {taskId: requireString(value, 'taskId')}
 }
 
 export function validateVideoExportArgs(value: unknown): VideoExportArgs {

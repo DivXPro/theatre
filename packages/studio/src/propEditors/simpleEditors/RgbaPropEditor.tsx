@@ -63,38 +63,45 @@ function RgbaPropEditor({
   editingTools,
   value,
   autoFocus,
+  obj,
+  readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_Rgba>) {
   const containerRef = useRef<HTMLDivElement>(null!)
+  const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
 
   const onChange = useCallback(
     (color: string) => {
+      if (readOnly) return
       const rgba = decorateRgba(parseRgbaFromHex(color))
       editingTools.permanentlySetValue(rgba)
     },
-    [editingTools],
+    [editingTools, readOnly],
   )
 
-  const popover = usePopover({debugName: 'RgbaPropEditor'}, () => (
-    <RgbaPopover>
-      <RgbaColorPicker
-        color={{
-          r: value.r,
-          g: value.g,
-          b: value.b,
-          a: value.a,
-        }}
-        temporarilySetValue={(color) => {
-          const rgba = decorateRgba(color)
-          editingTools.temporarilySetValue(rgba)
-        }}
-        permanentlySetValue={(color) => {
-          const rgba = decorateRgba(color)
-          editingTools.permanentlySetValue(rgba)
-        }}
-        discardTemporaryValue={editingTools.discardTemporaryValue}
-      />
-    </RgbaPopover>
-  ))
+  const projectId = obj?.address.projectId
+  const popover = usePopover(
+    {debugName: 'RgbaPropEditor'},
+    (canEdit) => (
+      <RgbaPopover>
+        <RgbaColorPicker
+          color={{
+            r: value.r,
+            g: value.g,
+            b: value.b,
+            a: value.a,
+          }}
+          temporarilySetValue={(color) => {
+            if (canEdit()) editingTools.temporarilySetValue(decorateRgba(color))
+          }}
+          permanentlySetValue={(color) => {
+            if (canEdit()) editingTools.permanentlySetValue(decorateRgba(color))
+          }}
+          discardTemporaryValue={editingTools.discardTemporaryValue}
+        />
+      </RgbaPopover>
+    ),
+    projectId,
+  )
 
   return (
     <>
@@ -103,6 +110,7 @@ function RgbaPropEditor({
           $rgbaColor={value}
           ref={containerRef}
           onClick={(e) => {
+            if (readOnly) return
             popover.toggle(e, containerRef.current)
           }}
         />
@@ -113,6 +121,8 @@ function RgbaPropEditor({
           permanentlySetValue={onChange}
           isValid={(v) => !!v.match(validHexRegExp)}
           autoFocus={autoFocus}
+          readOnly={readOnly}
+          projectId={projectId}
         />
       </RowContainer>
       {popover.node}

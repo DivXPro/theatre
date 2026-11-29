@@ -8,6 +8,11 @@ import {mergeRefs} from 'react-merge-refs'
 import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
 import useOnClickOutside from '@dreamerbird/studio/uiComponents/useOnClickOutside'
 import useDrag from '@dreamerbird/studio/uiComponents/useDrag'
+import type {ProjectId} from '@dreamerbird/core/types/public'
+import {
+  getProjectUserEditing,
+  useProjectUserEditingCancel,
+} from '@dreamerbird/studio/projectUserEditing'
 
 const Container = styled.div`
   height: 100%;
@@ -53,7 +58,8 @@ const Input = styled.input`
   height: calc(100% - 4px);
   border-radius: 2px;
 
-  &:focus {
+  &:focus,
+  &:read-only {
     cursor: text;
   }
 `
@@ -117,6 +123,8 @@ const BasicNumberInput: React.FC<{
   onBlur?: () => void
   nudge: BasicNumberInputNudgeFn
   autoFocus?: boolean
+  readOnly?: boolean
+  projectId?: ProjectId
 }> = (propsA) => {
   const [stateRef] = useRefAndState<IState>({mode: 'noFocus'})
   const isValid = propsA.isValid ?? alwaysValid
@@ -134,13 +142,27 @@ const BasicNumberInput: React.FC<{
     stateRef.current.mode === 'editingViaKeyboard',
   )
 
-  const bodyCursorBeforeDrag = useRef<string | null>(null)
+  const editGuardRef = useRef<() => boolean>(() => true)
+
+  useProjectUserEditingCancel(propsA.projectId, () => {
+    if (stateRef.current.mode === 'editingViaKeyboard') {
+      propsRef.current.discardTemporaryValue()
+      stateRef.current = {mode: 'noFocus'}
+    }
+  })
 
   const callbacks = useMemo(() => {
     const inputChange = (e: React.ChangeEvent) => {
+      if (propsRef.current.readOnly) return
       const target = e.target as HTMLInputElement
       const {value} = target
-      const curState = stateRef.current as IState_EditingViaKeyboard
+      if (stateRef.current.mode === 'noFocus') {
+        transitionToEditingViaKeyboardMode(false)
+      }
+      const curState = stateRef.current
+      if (curState.mode !== 'editingViaKeyboard' || !editGuardRef.current()) {
+        return
+      }
 
       stateRef.current = {...curState, currentEditedValueInString: value}
 
@@ -155,14 +177,20 @@ const BasicNumberInput: React.FC<{
         commitKeyboardInput()
         stateRef.current = {mode: 'noFocus'}
       }
-      if (propsA.onBlur) propsA.onBlur()
+      propsRef.current.onBlur?.()
     }
 
     const commitKeyboardInput = () => {
-      const curState = stateRef.current as IState_EditingViaKeyboard
+      const curState = stateRef.current
+      if (curState.mode !== 'editingViaKeyboard') return
       const value = parseFloat(curState.currentEditedValueInString)
 
-      if (!isFinite(value) || !isValid(value)) {
+      if (
+        !editGuardRef.current() ||
+        propsRef.current.readOnly ||
+        !isFinite(value) ||
+        !isValid(value)
+      ) {
         propsRef.current.discardTemporaryValue()
       } else {
         if (curState.valueBeforeEditing === value) {
@@ -174,6 +202,7 @@ const BasicNumberInput: React.FC<{
     }
 
     const onInputKeyDown = (e: React.KeyboardEvent) => {
+      if (propsRef.current.readOnly) return
       if (e.key === 'Escape') {
         propsRef.current.discardTemporaryValue()
         stateRef.current = {mode: 'noFocus'}
@@ -185,6 +214,7 @@ const BasicNumberInput: React.FC<{
     }
 
     const onClick = (e: React.MouseEvent) => {
+      if (propsRef.current.readOnly) return
       if (stateRef.current.mode === 'noFocus') {
         const c = inputRef.current!
         c.focus()
@@ -196,29 +226,47 @@ const BasicNumberInput: React.FC<{
     }
 
     const onFocus = () => {
+      if (propsRef.current.readOnly) return
       if (stateRef.current.mode === 'noFocus') {
         transitionToEditingViaKeyboardMode()
-      } else if (stateRef.current.mode === 'editingViaKeyboard') {
       }
     }
 
-    const transitionToEditingViaKeyboardMode = () => {
-      const curValue = propsRef.current.value
+    const transitionToEditingViaKeyboardMode = (select = true) => {
+      const {projectId, value} = propsRef.current
+      const canEdit = projectId
+        ? getProjectUserEditing(projectId).guard()
+        : () => true
+      if (!canEdit()) return
+      editGuardRef.current = canEdit
       stateRef.current = {
         mode: 'editingViaKeyboard',
-        currentEditedValueInString: String(curValue),
-        valueBeforeEditing: curValue,
+        currentEditedValueInString: String(value),
+        valueBeforeEditing: value,
       }
 
-      setTimeout(() => {
-        inputRef.current!.focus()
-        inputRef.current!.setSelectionRange(0, 100)
-      })
+      if (select) {
+        setTimeout(() => {
+          const input = inputRef.current
+          if (!input || !canEdit()) return
+          const root = input.getRootNode()
+          if (
+            (root instanceof Document || root instanceof ShadowRoot) &&
+            root.activeElement === input
+          ) {
+            input.select()
+          }
+        })
+      }
     }
 
     let inputWidth: number
 
     const transitionToDraggingMode = () => {
+      if (propsRef.current.readOnly) return false
+      editGuardRef.current = propsRef.current.projectId
+        ? getProjectUserEditing(propsRef.current.projectId).guard()
+        : () => true
       const curValue = propsRef.current.value
       inputWidth = inputRef.current?.getBoundingClientRect().width!
 
@@ -228,8 +276,6 @@ const BasicNumberInput: React.FC<{
 
       let valueBeforeDragging = curValue
       let valueDuringDragging = curValue
-
-      bodyCursorBeforeDrag.current = document.body.style.cursor
 
       return {
         onDrag(_dx: number, _dy: number, e: MouseEvent, mx: number) {
@@ -254,7 +300,7 @@ const BasicNumberInput: React.FC<{
           propsRef.current.temporarilySetValue(valueDuringDragging)
         },
         onDragEnd(happened: boolean) {
-          if (!happened) {
+          if (!happened || !editGuardRef.current()) {
             propsRef.current.discardTemporaryValue()
             stateRef.current = {mode: 'noFocus'}
           } else {
@@ -317,10 +363,11 @@ const BasicNumberInput: React.FC<{
         e.stopPropagation()
       }}
       onDoubleClick={(e: React.MouseEvent) => {
-        e.preventDefault()
+        if (!propsA.readOnly) e.preventDefault()
         e.stopPropagation()
       }}
       autoFocus={propsA.autoFocus}
+      readOnly={propsA.readOnly}
     />
   )
 
@@ -342,7 +389,8 @@ const BasicNumberInput: React.FC<{
     onDragStart: callbacks.transitionToDraggingMode,
     lockCSSCursorTo: 'ew-resize',
     shouldPointerLock: true,
-    disabled: stateRef.current.mode === 'editingViaKeyboard',
+    disabled: stateRef.current.mode === 'editingViaKeyboard' || propsA.readOnly,
+    projectId: propsA.projectId,
   })
 
   return (

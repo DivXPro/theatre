@@ -9,6 +9,7 @@ import {mousedownActor} from './mousedownActor'
 
 export default function useChordial(
   optsFn: ChordialOptsFn,
+  menuProjectId?: string,
 ): ChodrialElement['returnValue'] {
   const refs = useRef<ChodrialElement | undefined>(undefined)
 
@@ -16,6 +17,7 @@ export default function useChordial(
     refs.current = createChordialElement(optsFn)
   }
 
+  refs.current.menuProjectId = menuProjectId
   refs.current.atom.setByPointer((p) => p.optsFn, optsFn)
 
   return refs.current.returnValue
@@ -37,7 +39,7 @@ export const useChordialCaptureEvents =
       root.addEventListener('click', eventHandlers.click)
 
       return () => {
-        root.removeEventListener('mousemove', eventHandlers.windowMouseMove)
+        window.removeEventListener('mousemove', eventHandlers.windowMouseMove)
         root.removeEventListener('contextmenu', eventHandlers.contextMenu)
         root.removeEventListener('mousemove', eventHandlers.mouseMove)
         root.removeEventListener('mousedown', eventHandlers.mouseDown)
@@ -74,6 +76,12 @@ const eventHandlers = {
     if (!el) return
   },
   contextMenu: (e: MouseEvent) => {
+    if (
+      e.target instanceof HTMLElement &&
+      e.target.hasAttribute('data-studio-context-menu-trigger')
+    ) {
+      return
+    }
     contextActor.send({type: 'rclick', mouseEvent: e})
   },
 }

@@ -44,6 +44,11 @@ export type CameraStudioDesktop = {
   /** Open the host's snapshot. Close the current scene before opening another. */
   openScene(scene: CameraStudioDesktopScene): Promise<void>
   closeScene(): Promise<void>
+  setReadOnly(readOnly: boolean): Promise<void>
+  getCommittedSceneState(): Promise<
+    ReturnType<CameraStudioHandle['getCommittedSceneState']>
+  >
+  applySceneState(content: unknown): Promise<void>
   setLocale(locale: string): void
   /** Deliver a programmatic export result through the same path as the toolbar. */
   saveExport(output: CameraStudioExport): Promise<void>
@@ -51,7 +56,14 @@ export type CameraStudioDesktop = {
   dispose(): Promise<void>
 }
 
-type SceneControls = Pick<CameraStudioHandle, 'api' | 'closeScene'>
+type SceneControls = Pick<
+  CameraStudioHandle,
+  | 'api'
+  | 'closeScene'
+  | 'setReadOnly'
+  | 'getCommittedSceneState'
+  | 'applySceneState'
+>
 
 type OpeningScene = {
   projectId: string
@@ -69,14 +81,29 @@ function DesktopScene({
   onError: (error: unknown) => void
 }) {
   const handle = useCameraStudio(config)
-  const {api, ready, error, closeScene} = handle
+  const {
+    api,
+    ready,
+    error,
+    closeScene,
+    setReadOnly,
+    getCommittedSceneState,
+    applySceneState,
+  } = handle
   useEffect(() => {
     if (error) onError(error)
     if (!ready) return
     let mounted = true
     void api.ready.then(
       () => {
-        if (mounted) onReady({api, closeScene})
+        if (mounted)
+          onReady({
+            api,
+            closeScene,
+            setReadOnly,
+            getCommittedSceneState,
+            applySceneState,
+          })
       },
       (cause) => {
         if (mounted) onError(cause)
@@ -85,7 +112,17 @@ function DesktopScene({
     return () => {
       mounted = false
     }
-  }, [api, ready, error, closeScene, onReady, onError])
+  }, [
+    api,
+    ready,
+    error,
+    closeScene,
+    setReadOnly,
+    getCommittedSceneState,
+    applySceneState,
+    onReady,
+    onError,
+  ])
   return ready ? (
     <CameraScene {...handle.sceneProps} demoDracoDecoderPath="/draco/" />
   ) : null
@@ -105,6 +142,11 @@ export function mountCameraStudioDesktop(
   async function closeScene() {
     const opening = scene
     if (opening) await (await opening.ready).closeScene()
+  }
+
+  function getSceneControls(): Promise<SceneControls> {
+    if (!scene) throw new Error('Camera Studio scene is not ready')
+    return scene.ready
   }
 
   async function saveExport(
@@ -184,6 +226,16 @@ export function mountCameraStudioDesktop(
       }
     },
     closeScene,
+    async setReadOnly(readOnly) {
+      await (await getSceneControls()).setReadOnly(readOnly)
+    },
+    async getCommittedSceneState() {
+      return (await getSceneControls()).getCommittedSceneState()
+    },
+    async applySceneState(content) {
+      const controls = await getSceneControls()
+      controls.applySceneState(content)
+    },
     setLocale(nextLocale) {
       locale = nextLocale
       setCameraStudioLocale(nextLocale)

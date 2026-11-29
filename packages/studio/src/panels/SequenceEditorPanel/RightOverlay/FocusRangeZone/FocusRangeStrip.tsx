@@ -133,6 +133,7 @@ const FocusRangeStrip: React.FC<{
   )
 
   const [contextMenu] = useContextMenu(rangeStripNode, {
+    projectId: val(layoutP.sheet.address.projectId),
     items: () => {
       const sheet = val(layoutP.sheet)
       const existingRange = existingRangeD.getValue()
@@ -192,14 +193,12 @@ const FocusRangeStrip: React.FC<{
 
         const startPosBeforeDrag = existingRange.range[0]
         const endPosBeforeDrag = existingRange.range[1]
-        let dragHappened = false
         const sequence = val(layoutP.sheet).getSequence()
 
         return {
           onDrag(dx) {
             existingRange = existingRangeD.getValue()
             if (existingRange) {
-              dragHappened = true
               const deltaPos = scaledSpaceToUnitSpace(dx)
 
               const start = startPosBeforeDrag + deltaPos
@@ -231,14 +230,9 @@ const FocusRangeStrip: React.FC<{
               )
             }
           },
-          onDragEnd() {
-            if (existingRange) {
-              if (dragHappened && tempTransaction !== undefined) {
-                tempTransaction.commit()
-              } else if (tempTransaction) {
-                tempTransaction.discard()
-              }
-            }
+          onDragEnd(dragHappened) {
+            if (dragHappened) tempTransaction?.commit()
+            else tempTransaction?.discard()
           },
         }
       },
@@ -247,7 +241,10 @@ const FocusRangeStrip: React.FC<{
     }
   }, [sheet, scaledSpaceToUnitSpace])
 
-  const [isDragging] = useDrag(rangeStripNode, gestureHandlers)
+  const [isDragging] = useDrag(rangeStripNode, {
+    ...gestureHandlers,
+    projectId: sheet.address.projectId,
+  })
 
   useLockFrameStampPosition(isDragging, -1)
 

@@ -383,6 +383,6 @@ function ControlIndicators({
           : undefined,
     }
 
-    return <NextPrevKeyframeCursors {...pr} />
+    return <NextPrevKeyframeCursors {...pr} projectId={obj.address.projectId} />
   }, [pointerToProp, obj, possibleSequenceTrackIds, listOfDescendantTrackIds])
 }

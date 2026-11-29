@@ -1,0 +1,513 @@
+import {expect, test, type Locator, type Page} from '@playwright/test'
+import type {
+  CameraStudioExport,
+  CameraStudioHandle,
+} from '@dreamerbird/camera-studio'
+
+type CaptureCamera = Parameters<
+  CameraStudioHandle['api']['exports']['captureFrame']
+>[0]['camera']
+type CapturedFrame = Omit<Extract<CameraStudioExport, {kind: 'image'}>, 'kind'>
+
+test.use({actionTimeout: 15_000})
+
+const anchorName = 'Anchor 1'
+const anchor = {objectId: `anchor:${anchorName}`} as const
+const positionX = {...anchor, propPath: ['position', 'x']}
+
+async function openHost(page: Page, captureOnly = false) {
+  await page.goto(
+    `/src/testFixtures/takeover.html${captureOnly ? '?capture' : ''}`,
+  )
+  await page.waitForFunction(() => Boolean(window.takeoverHost))
+  await page.evaluate(() => window.takeoverHost.api.ready)
+  await expect(page.locator('.cs-editor canvas')).toBeVisible()
+  await expect(page.locator('.cs-first-screen')).toHaveCount(0)
+}
+
+function outlineRow(page: Page, name: string) {
+  return page.locator('[data-header]').filter({
+    has: page.getByText(name, {exact: true}),
+  })
+}
+
+function positionInput(page: Page) {
+  return page
+    .locator('[data-axis="x"]')
+    .first()
+    .locator('..')
+    .getByRole('textbox')
+}
+
+async function addAnchor(page: Page) {
+  await page.evaluate(() =>
+    window.takeoverHost.api.anchors.create({
+      position: {x: 1.234, y: 0, z: 0},
+    }),
+  )
+  await outlineRow(page, anchorName).click()
+  await expect(positionInput(page)).toHaveValue('1.234')
+}
+
+async function expandTimeline(page: Page) {
+  const expand = page.getByTitle('Expand timeline', {exact: true})
+  if (await expand.isVisible()) await expand.click()
+  await expect(
+    page.getByTitle('Collapse timeline', {exact: true}),
+  ).toBeVisible()
+}
+
+function setReadOnly(page: Page, readOnly: boolean) {
+  return page.evaluate(
+    (readOnly) => window.takeoverHost.setReadOnly(readOnly),
+    readOnly,
+  )
+}
+
+function readCommitted(page: Page) {
+  return page.evaluate(async () => {
+    const host = window.takeoverHost
+    return {
+      content: host.getCommittedSceneState(),
+      revision: (await host.api.scene.getSnapshot()).revision,
+      saves: host.commits.length,
+    }
+  })
+}
+
+function anchorPosition(page: Page) {
+  return page.evaluate(async (target) => {
+    const {props} = await window.takeoverHost.api.objects.get(target)
+    return props?.position
+  }, anchor)
+}
+
+function updateAnchor(page: Page, x: number) {
+  return page.evaluate(
+    ({objectId, x}) =>
+      window.takeoverHost.api.objects.update({
+        objectId,
+        props: {position: {x, y: 0, z: 0}},
+      }),
+    {...anchor, x},
+  )
+}
+
+async function center(locator: Locator) {
+  await expect(locator).toBeVisible()
+  const box = await locator.boundingBox()
+  if (!box) throw new Error('Missing pointer target')
+  return {x: box.x + box.width / 2, y: box.y + box.height / 2}
+}
+
+function viewportFrame(page: Page) {
+  return page
+    .locator('.cs-editor canvas')
+    .evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+}
+
+async function captureFrame(page: Page, camera: CaptureCamera, timeMs: number) {
+  const {jobId} = await page.evaluate(
+    ({camera, timeMs}) =>
+      window.takeoverHost.api.exports.captureFrame({
+        camera,
+        timeMs,
+        output: {width: 160, height: 120},
+        background: 'transparent',
+      }),
+    {camera, timeMs},
+  )
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async (jobId) =>
+          (await window.takeoverHost.api.jobs.get({jobId})).state,
+        jobId,
+      ),
+    )
+    .toMatch(/^(succeeded|failed|cancelled)$/)
+
+  return page.evaluate(async (jobId) => {
+    const job = await window.takeoverHost.api.jobs.get({jobId})
+    if (job.state !== 'succeeded') throw new Error(JSON.stringify(job.error))
+    const frame = job.result as CapturedFrame
+    const image = await createImageBitmap(frame.blob)
+    const {width, height} = image
+    const context = new OffscreenCanvas(width, height).getContext('2d')!
+    context.drawImage(image, 0, 0)
+    image.close()
+    const centerAlpha = context.getImageData(width / 2, height / 2, 1, 1)
+      .data[3]
+    return {
+      width,
+      height,
+      centerAlpha,
+      timeMs: frame.timeMs,
+      mimeType: frame.blob.type,
+    }
+  }, jobId)
+}
+
+test('takeover cancels focused property, duration and rename drafts', async ({
+  page,
+}) => {
+  await openHost(page)
+  await addAnchor(page)
+  const committed = await readCommitted(page)
+
+  await test.step('restore the committed property value without moving focus', async () => {
+    const input = positionInput(page)
+    await input.fill('999')
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('999')
+    await expect.poll(() => anchorPosition(page)).toMatchObject({x: 999})
+    expect(await readCommitted(page)).toEqual(committed)
+
+    await setReadOnly(page, true)
+    await expect(input).toBeFocused()
+    await expect(input).toHaveJSProperty('readOnly', true)
+    await expect(input).toHaveValue('1.234')
+    expect(await anchorPosition(page)).toMatchObject({x: 1.234})
+    await input.press('Enter')
+    await input.blur()
+    expect(await readCommitted(page)).toEqual({
+      ...committed,
+      saves: committed.saves + 1,
+    })
+    expect(
+      await page.evaluate(() => window.takeoverHost.commits.at(-1)),
+    ).toEqual(committed.content)
+  })
+
+  await test.step('discard an unfinished duration edit', async () => {
+    await setReadOnly(page, false)
+    const duration = page.getByTitle(
+      'Click to edit the playback duration (seconds)',
+    )
+    const original = await duration.innerText()
+    await duration.click()
+    const input = page.locator('input:not([type])')
+    await input.fill('19')
+    await expect(input).toHaveValue('19')
+    await setReadOnly(page, true)
+    await expect(input).toBeFocused()
+    await expect(input).toHaveJSProperty('readOnly', true)
+    await expect(input).toHaveValue(Number.parseFloat(original).toFixed(2))
+    await input.press('Enter')
+    await input.blur()
+  })
+
+  await test.step('discard an unfinished object rename', async () => {
+    await setReadOnly(page, false)
+    await outlineRow(page, anchorName).click({button: 'right'})
+    await page.getByText('Rename', {exact: true}).click()
+    const input = page
+      .locator('[data-header][data-renaming]')
+      .getByRole('textbox')
+    await input.fill('Uncommitted name')
+    await expect(input).toHaveValue('Uncommitted name')
+    await setReadOnly(page, true)
+    await expect(input).toBeFocused()
+    await expect(input).toHaveJSProperty('readOnly', true)
+    await expect(input).toHaveValue(anchorName)
+    await input.press('Enter')
+    await input.blur()
+    await expect(outlineRow(page, anchorName)).toBeVisible()
+  })
+
+  expect(await readCommitted(page)).toEqual({
+    ...committed,
+    saves: committed.saves + 1,
+  })
+  await setReadOnly(page, false)
+  const input = positionInput(page)
+  await expect(input).toHaveJSProperty('readOnly', false)
+  await input.fill('2.5')
+  await input.press('Enter')
+  await expect.poll(() => anchorPosition(page)).toMatchObject({x: 2.5})
+  expect((await readCommitted(page)).revision).toBeGreaterThan(
+    committed.revision,
+  )
+})
+
+test('takeover cancels an in-flight keyframe drag before mouseup', async ({
+  page,
+}) => {
+  await openHost(page)
+  await addAnchor(page)
+  await expandTimeline(page)
+  await page.evaluate(async (target) => {
+    const host = window.takeoverHost
+    await host.api.keyframes.set({...target, at: 1, value: 1.234})
+    await host.flushState()
+  }, positionX)
+
+  const keyframes = () =>
+    page.evaluate(
+      (target) => window.takeoverHost.api.keyframes.list(target),
+      positionX,
+    )
+  const committed = await readCommitted(page)
+  const initialKeys = await keyframes()
+  const keyframe = page.locator('[data-pos="1"]').first()
+  const point = await center(keyframe)
+  await page.mouse.move(point.x, point.y)
+  await page.mouse.down()
+  try {
+    await page.mouse.move(point.x + 90, point.y, {steps: 8})
+    await expect.poll(keyframes).not.toEqual(initialKeys)
+    expect(
+      await page.evaluate(() => window.takeoverHost.hasTemporaryChanges()),
+    ).toBe(true)
+    expect(await readCommitted(page)).toEqual(committed)
+
+    await setReadOnly(page, true)
+    expect(await keyframes()).toEqual(initialKeys)
+    expect(
+      await page.evaluate(() => window.takeoverHost.hasTemporaryChanges()),
+    ).toBe(false)
+    await page.mouse.move(point.x + 140, point.y, {steps: 4})
+  } finally {
+    await page.mouse.up()
+  }
+  expect(await readCommitted(page)).toEqual(committed)
+  expect(await keyframes()).toEqual(initialKeys)
+
+  await setReadOnly(page, false)
+  await page.mouse.move(point.x, point.y)
+  await page.mouse.down()
+  await page.mouse.move(point.x + 90, point.y, {steps: 8})
+  await page.mouse.up()
+  await expect.poll(keyframes).not.toEqual(initialKeys)
+  expect((await readCommitted(page)).revision).toBeGreaterThan(
+    committed.revision,
+  )
+})
+
+test('Agent commits update the shared viewport while user browsing stays local', async ({
+  page,
+}) => {
+  await openHost(page)
+  await addAnchor(page)
+  const camera = await page.evaluate(async () => {
+    const api = window.takeoverHost.api
+    const first = await api.cameras.create({fromCurrentView: true})
+    const second = await api.cameras.create({fromCurrentView: true})
+    await api.cameras.setActive({objectId: first.objectId})
+    return (await api.objects.get({objectId: second.objectId})).key
+  })
+  await outlineRow(page, anchorName).click({button: 'right'})
+  await expect(page.getByText('Rename', {exact: true})).toBeVisible()
+  await setReadOnly(page, true)
+  await expect(page.getByText('Rename', {exact: true})).toHaveCount(0)
+
+  for (const x of [0.5, -1.5]) {
+    const beforeEdit = await viewportFrame(page)
+    await updateAnchor(page, x)
+    await expect(positionInput(page)).toHaveValue(String(x))
+    await expect.poll(() => viewportFrame(page)).not.toBe(beforeEdit)
+  }
+  await page.evaluate(() => window.takeoverHost.flushState())
+  const committed = await readCommitted(page)
+
+  await outlineRow(page, anchorName).click({button: 'right'})
+  await expect(page.getByText('Rename', {exact: true})).toHaveCount(0)
+  await expect(page.getByText('Delete', {exact: true})).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await outlineRow(page, anchorName).click()
+  await page.keyboard.press('Delete')
+  const modifier = await page.evaluate(() =>
+    navigator.platform.toUpperCase().includes('MAC') ? 'Meta' : 'Control',
+  )
+  await page.keyboard.press(`${modifier}+z`)
+  expect(await readCommitted(page)).toEqual(committed)
+  await page.keyboard.press(`${modifier}+Shift+z`)
+  await expect(positionInput(page)).toHaveValue('-1.5')
+  await expect(page.getByTitle('Add keyframe').first()).toBeDisabled()
+
+  const beforeOrbit = await viewportFrame(page)
+  const viewport = page.locator('.cs-editor canvas')
+  const point = await center(viewport)
+  await page.mouse.move(point.x, point.y - 80)
+  await page.mouse.down({button: 'middle'})
+  await page.mouse.move(point.x + 70, point.y - 100, {steps: 8})
+  await page.mouse.up({button: 'middle'})
+  await expect.poll(() => viewportFrame(page)).not.toBe(beforeOrbit)
+  await page.mouse.wheel(0, 120)
+  await page.keyboard.down('Shift')
+  await page.mouse.wheel(0, 100)
+  await page.keyboard.up('Shift')
+
+  await page.getByRole('button', {name: 'Picture in picture'}).click()
+  const pip = page.locator('.cs-preview-frame')
+  const preview = await center(pip)
+  await page.mouse.move(preview.x, preview.y)
+  await pip.getByRole('button').click()
+  await expect(pip.getByRole('listitem')).toHaveCount(2)
+  await pip.getByRole('listitem').last().click()
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async () =>
+          (await window.takeoverHost.api.view.getState()).activeCameraKey,
+      ),
+    )
+    .toBe(camera)
+
+  const sequence = () =>
+    page.evaluate(() => window.takeoverHost.api.sequence.getState())
+  const start = (await sequence()).position
+  await page.getByTitle('Play', {exact: true}).click()
+  await expect
+    .poll(async () => (await sequence()).position)
+    .toBeGreaterThan(start)
+  await page.getByTitle('Pause', {exact: true}).click()
+  expect((await sequence()).playing).toBe(false)
+
+  await page.evaluate(() => window.takeoverHost.flushState())
+  expect(await readCommitted(page)).toEqual(committed)
+})
+
+test('explicit capture and external Agent updates coexist with a read-only playhead drag', async ({
+  page,
+  context,
+}) => {
+  await openHost(page)
+  await addAnchor(page)
+  await expandTimeline(page)
+  const cameraKey = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const viewerCamera = await api.cameras.create({fromCurrentView: true})
+    await api.cameras.setActive({objectId: viewerCamera.objectId})
+    const formalCamera = await api.cameras.create({
+      transform: {position: {x: 0, y: 0, z: -5}, rotation: {x: 0, y: 0, z: 0}},
+    })
+    await api.sequence.setLength({length: 4})
+    const {objectId} = await api.primitives.create({
+      kind: 'box',
+      position: {x: 0, y: 0, z: 0},
+    })
+    const propPath = ['position', 'x']
+    await api.keyframes.set({objectId, propPath, at: 0, value: 0})
+    await api.keyframes.set({objectId, propPath, at: 3, value: 3})
+    await api.sequence.seek({position: 0.5})
+    return (await api.objects.get({objectId: formalCamera.objectId})).key
+  })
+  await setReadOnly(page, true)
+  const committed = await readCommitted(page)
+  const viewerState = () =>
+    page.evaluate(async () => {
+      const {api} = window.takeoverHost
+      return {
+        sequence: await api.sequence.getState(),
+        view: await api.view.getState(),
+        selection: await api.selection.get(),
+      }
+    })
+  const original = await viewerState()
+  const outline = page.locator('[data-header]')
+  const originalRows = await outline.allTextContents()
+  expect(original.selection.objectIds).toEqual([anchor.objectId])
+  expect(original.view.activeCameraKey).toBeTruthy()
+  expect(original.view.activeCameraKey).not.toBe(cameraKey)
+
+  const renderer = await context.newPage()
+  await openHost(renderer, true)
+  await renderer.evaluate(
+    (content) => window.takeoverHost.applySceneState(content),
+    committed.content,
+  )
+  await renderer.evaluate(() => window.takeoverHost.flushState())
+  const rendererBefore = await readCommitted(renderer)
+  const objectIds = (host: Page) =>
+    host.evaluate(async () =>
+      (await window.takeoverHost.api.scene.getSnapshot()).objects
+        .map(({id}) => id)
+        .sort(),
+    )
+  const objects = await objectIds(renderer)
+  const {taskId} = await renderer.evaluate(async () => {
+    const api = window.takeoverHost.api
+    await api.sequence.seek({position: 2.75})
+    return api.exports.createCaptureTask({
+      camera: {position: {x: 0, y: 1, z: 5}, target: {x: 0, y: 0, z: 0}},
+    })
+  })
+  expect(await readCommitted(renderer)).toEqual(rendererBefore)
+  expect(await objectIds(renderer)).toEqual(objects)
+
+  await page.bringToFront()
+  const playhead = page
+    .locator('[data-theatre-lock-framestamp-to="hide"] > [data-pos]')
+    .first()
+  const point = await center(playhead)
+  await page.mouse.move(point.x, point.y)
+  let moved: Awaited<ReturnType<typeof viewerState>>
+  let updatedScene: Awaited<ReturnType<typeof readCommitted>>
+  await page.mouse.down()
+  try {
+    await page.mouse.move(point.x + 80, point.y, {steps: 8})
+    const dragging = await viewerState()
+    expect(dragging.sequence.position).toBeGreaterThan(
+      original.sequence.position,
+    )
+    expect(await readCommitted(page)).toEqual(committed)
+
+    const [firstFrame] = await Promise.all([
+      captureFrame(renderer, {taskId}, 0),
+      updateAnchor(renderer, 2.5),
+    ])
+    expect(firstFrame).toEqual({
+      width: 160,
+      height: 120,
+      timeMs: 0,
+      mimeType: 'image/png',
+      centerAlpha: 255,
+    })
+    expect(await viewerState()).toEqual(dragging)
+    expect(await readCommitted(page)).toEqual(committed)
+
+    await renderer.evaluate(() => window.takeoverHost.flushState())
+    const update = await readCommitted(renderer)
+    expect(update.revision).toBeGreaterThan(rendererBefore.revision)
+    expect(update.saves).toBe(rendererBefore.saves + 1)
+    await page.evaluate(
+      (content) => window.takeoverHost.applySceneState(content),
+      update.content,
+    )
+    await expect(positionInput(page)).toHaveValue('2.5')
+    expect(await viewerState()).toEqual(dragging)
+
+    await page.mouse.move(point.x + 160, point.y, {steps: 8})
+    moved = await viewerState()
+    expect(moved.sequence.position).toBeGreaterThan(dragging.sequence.position)
+    const laterFrame = await captureFrame(renderer, {taskId}, 3000)
+    expect(laterFrame).toEqual({...firstFrame, timeMs: 3000, centerAlpha: 0})
+    const formalFrame = await captureFrame(renderer, {key: cameraKey}, 0)
+    expect(formalFrame).toEqual({...firstFrame, centerAlpha: 0})
+    expect(await viewerState()).toEqual(moved)
+    expect(
+      await renderer.evaluate(
+        async () =>
+          (await window.takeoverHost.api.sequence.getState()).position,
+      ),
+    ).toBe(2.75)
+    expect(await objectIds(renderer)).toEqual(objects)
+    expect(await objectIds(page)).toEqual(objects)
+    expect(await outline.allTextContents()).toEqual(originalRows)
+    await renderer.evaluate(() => window.takeoverHost.flushState())
+    expect(await readCommitted(renderer)).toEqual(update)
+    updatedScene = await readCommitted(page)
+    expect(updatedScene.content).toEqual(update.content)
+    expect(updatedScene.saves).toBe(committed.saves)
+  } finally {
+    await page.mouse.up()
+    await renderer.evaluate(
+      (taskId) => window.takeoverHost.api.exports.releaseCaptureTask({taskId}),
+      taskId,
+    )
+  }
+  await page.evaluate(() => window.takeoverHost.flushState())
+  expect(await readCommitted(page)).toEqual(updatedScene)
+  expect(await viewerState()).toEqual(moved)
+})

@@ -139,6 +139,7 @@ function PrimitivePropEditor(
             value={valueInProp(p.keyframe.value, p.propConfig)}
             autoFocus={p.autoFocusInput}
             obj={p.sheetObject}
+            readOnly={editingTools.readOnly ?? false}
           />
         </SingleKeyframeSimplePropEditorContainer>
       </SingleKeyframePropEditorContainer>

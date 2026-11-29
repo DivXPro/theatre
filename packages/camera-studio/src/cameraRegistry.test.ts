@@ -4,8 +4,6 @@ import {
   nextCameraEntry,
   parseCameraEntries,
   cameraDisplayName,
-  stashCameraSeed,
-  consumeCameraSeed,
 } from './cameraRegistry'
 
 describe('parseCameraEntries', () => {
@@ -67,18 +65,5 @@ describe('nextCameraEntry', () => {
       getObject: (key: string) => (key === 'Shot Camera' ? {} : undefined),
     } as any)
     expect(nextCameraEntry(sheet, [])).toEqual({cameraKey: 'Shot Camera 2'})
-  })
-})
-
-describe('相机取景种子', () => {
-  test('consume 一次性:取走就没', () => {
-    const seed = {
-      position: {x: 1, y: 2, z: 3},
-      rotation: {x: 0, y: 0, z: 0},
-    }
-    stashCameraSeed('Shot Camera / Camera', seed)
-    expect(consumeCameraSeed('Shot Camera / Camera')).toEqual(seed)
-    expect(consumeCameraSeed('Shot Camera / Camera')).toBeUndefined()
-    expect(consumeCameraSeed('没存过的')).toBeUndefined()
   })
 })

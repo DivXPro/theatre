@@ -76,16 +76,19 @@ const GraphEditorDotNonScalar: React.FC<IProps> = (props) => {
 
   const curValue = props.which === 'left' ? 0 : 1
 
-  const inlineEditorPopover = useKeyframeInlineEditorPopover([
-    {
-      type: 'primitiveProp',
-      keyframe: props.keyframe,
-      pathToProp: props.pathToProp,
-      propConfig: props.propConfig,
-      sheetObject: props.sheetObject,
-      trackId: props.trackId,
-    },
-  ])
+  const inlineEditorPopover = useKeyframeInlineEditorPopover(
+    [
+      {
+        type: 'primitiveProp',
+        keyframe: props.keyframe,
+        pathToProp: props.pathToProp,
+        propConfig: props.propConfig,
+        sheetObject: props.sheetObject,
+        trackId: props.trackId,
+      },
+    ],
+    props.sheetObject.address.projectId,
+  )
 
   const isDragging = useDragKeyframe({
     node,
@@ -199,21 +202,25 @@ function useDragKeyframe(options: {
               tempTransaction?.commit()
             } else {
               tempTransaction?.discard()
-              options.onDetectedClick(event)
             }
           },
+          onClick: options.onDetectedClick,
         }
       },
     }
-  }, [])
+  }, [options.onDetectedClick])
 
-  useDrag(options.node, gestureHandlers)
+  useDrag(options.node, {
+    ...gestureHandlers,
+    projectId: options.props.sheetObject.address.projectId,
+  })
   useCssCursorLock(isDragging, 'draggingPositionInSequenceEditor', 'ew-resize')
   return isDragging
 }
 
 function useKeyframeContextMenu(node: SVGCircleElement | null, props: IProps) {
   return useContextMenu(node, {
+    projectId: props.sheetObject.address.projectId,
     items: () => {
       return [
         {

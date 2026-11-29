@@ -5,6 +5,11 @@ import React, {useMemo, useRef} from 'react'
 import {mergeRefs} from 'react-merge-refs'
 import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
 import useOnClickOutside from '@dreamerbird/studio/uiComponents/useOnClickOutside'
+import type {ProjectId} from '@dreamerbird/core/types/public'
+import {
+  getProjectUserEditing,
+  useProjectUserEditingCancel,
+} from '@dreamerbird/studio/projectUserEditing'
 
 const Input = styled.input.attrs({type: 'text'})`
   background: transparent;
@@ -66,6 +71,8 @@ const BasicStringInput: React.FC<{
    */
   onBlur?: () => void
   autoFocus?: boolean
+  readOnly?: boolean
+  projectId?: ProjectId
 }> = (props) => {
   const [stateRef] = useRefAndState<IState>({mode: 'noFocus'})
   const isValid = props.isValid ?? alwaysValid
@@ -74,6 +81,14 @@ const BasicStringInput: React.FC<{
   propsRef.current = props
 
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const editGuardRef = useRef<() => boolean>(() => true)
+
+  useProjectUserEditingCancel(props.projectId, () => {
+    if (stateRef.current.mode === 'editingViaKeyboard') {
+      propsRef.current.discardTemporaryValue()
+      stateRef.current = {mode: 'noFocus'}
+    }
+  })
 
   useOnClickOutside(
     inputRef.current,
@@ -85,9 +100,16 @@ const BasicStringInput: React.FC<{
 
   const callbacks = useMemo(() => {
     const inputChange = (e: React.ChangeEvent) => {
+      if (propsRef.current.readOnly) return
       const target = e.target as HTMLInputElement
       const {value} = target
-      const curState = stateRef.current as IState_EditingViaKeyboard
+      if (stateRef.current.mode === 'noFocus') {
+        transitionToEditingViaKeyboardMode()
+      }
+      const curState = stateRef.current
+      if (curState.mode !== 'editingViaKeyboard' || !editGuardRef.current()) {
+        return
+      }
 
       stateRef.current = {...curState, currentEditedValueInString: value}
 
@@ -105,10 +127,15 @@ const BasicStringInput: React.FC<{
     }
 
     const commitKeyboardInput = () => {
-      const curState = stateRef.current as IState_EditingViaKeyboard
+      const curState = stateRef.current
+      if (curState.mode !== 'editingViaKeyboard') return
       const value = curState.currentEditedValueInString
 
-      if (!isValid(value)) {
+      if (
+        !editGuardRef.current() ||
+        propsRef.current.readOnly ||
+        !isValid(value)
+      ) {
         propsRef.current.discardTemporaryValue()
       } else {
         if (curState.valueBeforeEditing === value) {
@@ -120,6 +147,7 @@ const BasicStringInput: React.FC<{
     }
 
     const onInputKeyDown = (e: React.KeyboardEvent) => {
+      if (propsRef.current.readOnly) return
       if (e.key === 'Escape') {
         propsRef.current.discardTemporaryValue()
         stateRef.current = {mode: 'noFocus'}
@@ -131,6 +159,7 @@ const BasicStringInput: React.FC<{
     }
 
     const onClick = (e: React.MouseEvent) => {
+      if (propsRef.current.readOnly) return
       if (stateRef.current.mode === 'noFocus') {
         const c = inputRef.current!
         c.focus()
@@ -142,23 +171,24 @@ const BasicStringInput: React.FC<{
     }
 
     const onFocus = () => {
+      if (propsRef.current.readOnly) return
       if (stateRef.current.mode === 'noFocus') {
         transitionToEditingViaKeyboardMode()
-      } else if (stateRef.current.mode === 'editingViaKeyboard') {
       }
     }
 
     const transitionToEditingViaKeyboardMode = () => {
-      const curValue = propsRef.current.value
+      const {projectId, value} = propsRef.current
+      const canEdit = projectId
+        ? getProjectUserEditing(projectId).guard()
+        : () => true
+      if (!canEdit()) return
+      editGuardRef.current = canEdit
       stateRef.current = {
         mode: 'editingViaKeyboard',
-        currentEditedValueInString: String(curValue),
-        valueBeforeEditing: curValue,
+        currentEditedValueInString: value,
+        valueBeforeEditing: value,
       }
-
-      setTimeout(() => {
-        inputRef.current!.focus()
-      })
     }
 
     return {
@@ -201,10 +231,11 @@ const BasicStringInput: React.FC<{
         e.stopPropagation()
       }}
       onDoubleClick={(e: React.MouseEvent) => {
-        e.preventDefault()
+        if (!props.readOnly) e.preventDefault()
         e.stopPropagation()
       }}
       autoFocus={props.autoFocus}
+      readOnly={props.readOnly}
     />
   )
 

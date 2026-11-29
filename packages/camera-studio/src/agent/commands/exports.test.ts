@@ -6,6 +6,8 @@
  * 取消/dispose 和参数透传。
  */
 import {getProject, val} from '@dreamerbird/core'
+import {privateAPI} from '@dreamerbird/core/camera-studio'
+import {PerspectiveCamera, Scene, Vector3} from 'three'
 import {AgentApiError} from '../errors'
 import type {CommandContext, JobSnapshot} from '../types'
 import type {ExportSink} from '../../videoExport/sinks'
@@ -93,6 +95,7 @@ const {createAgentRuntime} =
 const {registerExportCommands} =
   require('./exports') as typeof import('./exports')
 const {registerJobCommands} = require('./jobs') as typeof import('./jobs')
+const {registerSceneCommands} = require('./scene') as typeof import('./scene')
 const {createSceneExportController, registerSceneExportController} =
   require('../runtime/exportRuntime') as typeof import('../runtime/exportRuntime')
 const {registerExportRenderContext} =
@@ -163,7 +166,12 @@ function makeFakeRenderContext(canvas = {width: 1920, height: 1080}) {
 function makeScene({
   withController = true,
   withContext = true,
-}: {withController?: boolean; withContext?: boolean} = {}) {
+  isReadOnly,
+}: {
+  withController?: boolean
+  withContext?: boolean
+  isReadOnly?: () => boolean
+} = {}) {
   const project = getProject(`previs-exports-${++projectSeq}`)
   const sheet = project.sheet('Scene')
   const runtime = createAgentRuntime({
@@ -176,6 +184,7 @@ function makeScene({
   const registry = new AgentCommandRegistry()
   registerExportCommands(registry, runtime)
   registerJobCommands(registry, runtime)
+  registerSceneCommands(registry, runtime)
 
   if (withContext) {
     cleanups.push(registerExportRenderContext(makeFakeRenderContext()))
@@ -191,6 +200,7 @@ function makeScene({
   }
   const controller = createSceneExportController({
     sheet,
+    isReadOnly,
     getActiveCameraKey: () => scene.activeCameraKey,
     hasCamera: (key) => scene.cameras.includes(key),
     setActiveCamera: (key) => {
@@ -218,7 +228,7 @@ function makeScene({
     () => controller.dispose(),
     () => runtime.dispose(),
   )
-  return {registry, runtime, controller, scene, sheet}
+  return {registry, runtime, controller, scene, sheet, project}
 }
 
 async function settleJob(
@@ -237,7 +247,7 @@ async function settleJob(
 
 async function startCommand(
   registry: ReturnType<typeof makeScene>['registry'],
-  name: 'exports.captureStill' | 'exports.startVideo',
+  name: 'exports.captureFrame' | 'exports.captureStill' | 'exports.startVideo',
   args: unknown = {},
 ): Promise<string> {
   const result = (await registry.execute(
@@ -250,13 +260,297 @@ async function startCommand(
   return result.jobId
 }
 
+describe('exports.captureFrame', () => {
+  const cameraOptions = {
+    position: {x: 1, y: 2, z: 3},
+    target: {x: 1, y: 2, z: 0},
+    fov: 42,
+    near: 0.5,
+    far: 60,
+  }
+
+  function mountIsolatedContext() {
+    const scene = new Scene()
+    const formalCamera = new PerspectiveCamera()
+    scene.add(formalCamera)
+    const context: ExportRenderContext = {
+      ...makeFakeRenderContext(),
+      isolated: true,
+      scene,
+      getCamera: (key: string) => (key === 'Cam 2' ? formalCamera : null),
+    }
+    const unmount = registerExportRenderContext(context)
+    cleanups.push(unmount)
+    return {context, formalCamera, unmount}
+  }
+
+  async function createTask(
+    registry: ReturnType<typeof makeScene>['registry'],
+  ) {
+    const result = (await registry.execute(
+      'exports.createCaptureTask',
+      {camera: cameraOptions},
+      ctx(),
+    )) as {taskId: string}
+    return result.taskId
+  }
+
+  test('uses the isolated sequence and formal camera without switching the viewer', async () => {
+    const viewer = makeScene()
+    const isolated = makeScene({withController: false, withContext: false})
+    const {context, formalCamera} = mountIsolatedContext()
+    viewer.sheet.sequence.position = 1
+    const viewerBefore = {...viewer.scene}
+
+    const jobId = await startCommand(
+      isolated.registry,
+      'exports.captureFrame',
+      {
+        camera: {key: 'Cam 2'},
+        timeMs: 500,
+        output: {width: 800, height: 600},
+      },
+    )
+
+    expect(tasks[0]?.args).toMatchObject({
+      timeMs: 500,
+      options: {width: 800, height: 600},
+    })
+    expect(tasks[0]?.args.context).toBe(context)
+    expect(tasks[0]?.args.sequence).toBe(isolated.sheet.sequence)
+    expect(tasks[0]?.args.camera).toBe(formalCamera)
+    tasks[0]!.resolve(fakeStillResult())
+    await expect(settleJob(isolated.runtime, jobId)).resolves.toMatchObject({
+      kind: 'exports.captureFrame',
+      state: 'succeeded',
+      phase: 'loaded',
+      result: {mimeType: 'image/png', timeMs: 500},
+    })
+    expect(viewer.scene).toEqual(viewerBefore)
+    expect(viewer.sheet.sequence.position).toBe(1)
+  })
+
+  test('requires an isolated renderer and fails instead of choosing another camera', async () => {
+    const {registry} = makeScene()
+    const args = {camera: {key: 'Cam 2'}, timeMs: 0}
+    await expect(
+      startCommand(registry, 'exports.captureFrame', args),
+    ).rejects.toMatchObject({code: 'SCENE_UNAVAILABLE'})
+    mountIsolatedContext()
+    await expect(
+      startCommand(registry, 'exports.captureFrame', {
+        ...args,
+        camera: {key: 'Cam 1'},
+      }),
+    ).rejects.toMatchObject({code: 'OBJECT_NOT_FOUND'})
+    expect(tasks).toHaveLength(0)
+  })
+
+  test.each([
+    {timeMs: 0},
+    {camera: {key: 'Cam 2'}},
+    {camera: {key: 'Cam 2', taskId: 'ambiguous'}, timeMs: 0},
+    {camera: {key: 'Cam 2'}, timeMs: -1},
+    {camera: {key: 'Cam 2'}, timeMs: Infinity},
+    {camera: {key: 'Cam 2'}, timeMs: 1_000_000},
+  ])(
+    'validates the explicit reference and time before exporting (%j)',
+    async (args) => {
+      const {registry} = makeScene()
+      mountIsolatedContext()
+      await expect(
+        startCommand(registry, 'exports.captureFrame', args),
+      ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+      expect(tasks).toHaveLength(0)
+    },
+  )
+
+  test('temporary cameras stay out of project state, camera lists and the scene graph', async () => {
+    const {registry, runtime, sheet, project} = makeScene()
+    const {context} = mountIsolatedContext()
+    const historic = JSON.stringify(val(privateAPI(project).pointers.historic))
+    const before = await registry.execute('objects.list', {}, ctx())
+    const taskId = await createTask(registry)
+    const jobId = await startCommand(registry, 'exports.captureFrame', {
+      camera: {taskId},
+      timeMs: 0,
+    })
+    const camera = tasks[0]?.args.camera as PerspectiveCamera
+    expect(camera).toBeInstanceOf(PerspectiveCamera)
+    expect(camera.position.toArray()).toEqual([1, 2, 3])
+    expect(
+      camera.getWorldDirection(new Vector3()).distanceTo(new Vector3(0, 0, -1)),
+    ).toBe(0)
+    expect(camera).toMatchObject({fov: 42, near: 0.5, far: 60, parent: null})
+    expect(context.scene.children).toHaveLength(1)
+    expect(sheet.sequence.position).toBe(0)
+    expect(runtime.revision).toBe(1)
+    await expect(registry.execute('objects.list', {}, ctx())).resolves.toEqual(
+      before,
+    )
+    expect(JSON.stringify(val(privateAPI(project).pointers.historic))).toBe(
+      historic,
+    )
+    tasks[0]!.resolve(fakeStillResult())
+    await settleJob(runtime, jobId)
+  })
+
+  test('rejects invalid camera geometry and projection', async () => {
+    const {registry} = makeScene()
+    mountIsolatedContext()
+    for (const camera of [
+      {...cameraOptions, target: cameraOptions.position},
+      {...cameraOptions, position: {x: NaN, y: 0, z: 0}},
+      {...cameraOptions, fov: 180},
+      {...cameraOptions, near: 0},
+      {...cameraOptions, far: 0.25},
+    ]) {
+      await expect(
+        registry.execute('exports.createCaptureTask', {camera}, ctx()),
+      ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    }
+  })
+
+  test('release cancels just the task capture and invalidates its camera handle', async () => {
+    const {registry, runtime} = makeScene()
+    mountIsolatedContext()
+    const taskId = await createTask(registry)
+    const args = {camera: {taskId}, timeMs: 0}
+    const jobId = await startCommand(registry, 'exports.captureFrame', args)
+    await expect(
+      startCommand(registry, 'exports.captureFrame', {
+        camera: {key: 'Cam 2'},
+        timeMs: 0,
+      }),
+    ).rejects.toMatchObject({code: 'INVALID_STATE'})
+
+    await expect(
+      registry.execute('exports.releaseCaptureTask', {taskId}, ctx()),
+    ).resolves.toEqual({released: true})
+    expect(tasks[0]?.abortCalls).toBe(1)
+    expect(runtime.jobs.get(jobId).state).toBe('cancelled')
+    await expect(
+      startCommand(registry, 'exports.captureFrame', args),
+    ).rejects.toMatchObject({code: 'OBJECT_NOT_FOUND'})
+    await expect(
+      startCommand(registry, 'exports.captureFrame', {
+        camera: {key: 'Cam 2'},
+        timeMs: 0,
+      }),
+    ).resolves.toEqual(expect.any(String))
+  })
+
+  test('job cancellation and session disposal abort captures and free the renderer', async () => {
+    const {registry, runtime} = makeScene()
+    mountIsolatedContext()
+    const taskId = await createTask(registry)
+    const args = {camera: {taskId}, timeMs: 0}
+    const jobId = await startCommand(registry, 'exports.captureFrame', args)
+    runtime.jobs.cancel(jobId)
+    expect(tasks[0]?.abortCalls).toBe(1)
+    const nextJobId = await startCommand(registry, 'exports.captureFrame', args)
+
+    runtime.dispose()
+    expect(tasks[1]?.abortCalls).toBe(1)
+    expect(runtime.jobs.get(nextJobId)).toMatchObject({
+      state: 'cancelled',
+      error: {code: 'API_DISPOSED'},
+    })
+    expect(runtime.captureTasks.size).toBe(0)
+    const next = makeScene({withContext: false})
+    await expect(
+      startCommand(next.registry, 'exports.captureFrame', args),
+    ).rejects.toMatchObject({code: 'OBJECT_NOT_FOUND'})
+    await expect(
+      startCommand(next.registry, 'exports.captureFrame', {
+        camera: {key: 'Cam 2'},
+        timeMs: 0,
+      }),
+    ).resolves.toEqual(expect.any(String))
+  })
+
+  test('unmounting the isolated scene aborts its pending frame', async () => {
+    const {registry, runtime} = makeScene({withContext: false})
+    const {unmount} = mountIsolatedContext()
+    const args = {camera: {key: 'Cam 2'}, timeMs: 0}
+    const jobId = await startCommand(registry, 'exports.captureFrame', args)
+    unmount()
+
+    expect(tasks[0]?.abortCalls).toBe(1)
+    await expect(settleJob(runtime, jobId)).resolves.toMatchObject({
+      state: 'cancelled',
+      error: {code: 'JOB_CANCELLED'},
+    })
+    await expect(
+      startCommand(registry, 'exports.captureFrame', args),
+    ).rejects.toMatchObject({code: 'SCENE_UNAVAILABLE'})
+  })
+})
+
+describe('legacy exports in a read-only viewer', () => {
+  test('rejects new Agent commands before the controller changes the view', async () => {
+    const {registry, scene} = makeScene({isReadOnly: () => true})
+    const before = {...scene}
+    for (const name of [
+      'exports.captureStill',
+      'exports.startVideo',
+    ] as const) {
+      await expect(
+        startCommand(registry, name, {cameraId: 'camera:Cam 2'}),
+      ).rejects.toMatchObject({code: 'FORBIDDEN'})
+    }
+    expect(scene).toEqual(before)
+    expect(tasks).toHaveLength(0)
+  })
+
+  test.each(['pending', 'active'])(
+    'cancel synchronously restores a %s preview and permits future work',
+    async (phase) => {
+      let readOnly = false
+      const {controller, scene} = makeScene({isReadOnly: () => readOnly})
+      const before = {...scene}
+      const promise = controller.captureStill({cameraKey: 'Cam 2'})
+      if (phase === 'active') controller.notifySceneReady()
+      readOnly = true
+      controller.cancel()
+      expect(scene).toEqual(before)
+      if (phase === 'active') expect(tasks[0]?.abortCalls).toBe(1)
+      controller.notifySceneReady()
+      await expect(promise).rejects.toMatchObject({code: 'JOB_CANCELLED'})
+
+      readOnly = false
+      const next = controller.captureStill()
+      controller.notifySceneReady()
+      tasks.at(-1)!.resolve(fakeStillResult())
+      await expect(next).resolves.toMatchObject({mimeType: 'image/png'})
+    },
+  )
+
+  test('cancelling a pending Agent preview restores the viewer before rendering', async () => {
+    const {registry, runtime, controller, scene} = makeScene()
+    const before = {...scene}
+    const jobId = await startCommand(registry, 'exports.captureStill', {
+      cameraId: 'camera:Cam 2',
+    })
+    runtime.jobs.cancel(jobId)
+
+    expect(scene).toEqual(before)
+    controller.notifySceneReady()
+    expect(tasks).toHaveLength(0)
+  })
+})
+
 describe('注册元数据与命令面', () => {
-  test('两条导出命令都是 job/session/undoable:none/cancelable', () => {
+  test('导出命令都是 job/session/undoable:none/cancelable', () => {
     const {registry} = makeScene()
     const described = new Map(
       registry.describe().commands.map((command) => [command.name, command]),
     )
-    for (const name of ['exports.captureStill', 'exports.startVideo']) {
+    for (const name of [
+      'exports.captureFrame',
+      'exports.captureStill',
+      'exports.startVideo',
+    ]) {
       expect(described.get(name)).toMatchObject({
         kind: 'job',
         stateDomain: 'session',

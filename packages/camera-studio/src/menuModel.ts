@@ -17,18 +17,22 @@ type MenuT = TFunction
 export function buildCameraMenuItems(
   opts: {
     onViewShot: () => void
-    onDeleteCamera: () => void
+    onDeleteCamera?: () => void
   },
   t: MenuT = translate,
 ): ContextMenuItem[] {
   return [
     {type: 'normal', label: t('pg.menu.viewShot'), callback: opts.onViewShot},
-    {type: 'separator'},
-    {
-      type: 'normal',
-      label: t('pg.menu.deleteCamera'),
-      callback: opts.onDeleteCamera,
-    },
+    ...(opts.onDeleteCamera
+      ? [
+          {type: 'separator'} as const,
+          {
+            type: 'normal' as const,
+            label: t('pg.menu.deleteCamera'),
+            callback: opts.onDeleteCamera,
+          },
+        ]
+      : []),
   ]
 }
 

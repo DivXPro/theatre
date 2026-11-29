@@ -9,7 +9,7 @@ import {
   type AdditionalSequenceRow,
 } from '@dreamerbird/studio/camera-studio'
 import {translate, useT} from '@dreamerbird/studio/i18n'
-import React, {useEffect, useMemo, useRef, useState} from 'react'
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type {Group, AnimationClip} from 'three'
 import {
   ActionEditorInspector,
@@ -19,6 +19,11 @@ import {
 import {createActionEditorSession} from '../actionEditor/session'
 import type {ActionEditorSession} from '../actionEditor/session'
 import type {ActionEditorValues} from '../actionEditor/keys'
+import {
+  useCancelUserEdit,
+  useProjectReadOnly,
+  useProjectUserEditing,
+} from '../projectUserEditing'
 import {AgentApiError} from '../agent/errors'
 import {animationClipForModel} from '../assetLibrary/animationClipForModel'
 import {createGLTFLoader} from '../assetLibrary/gltfLoader'
@@ -124,6 +129,8 @@ function LegacyAnimation({
   rig: string | null
 }) {
   const t = useT()
+  const editing = useProjectUserEditing(object.address?.projectId)
+  const readOnly = useProjectReadOnly(editing)
   const value = useVal(object.props.animation) as string
   const entries = useLibraryEntries('animation')
   const options = entries.filter(
@@ -138,7 +145,9 @@ function LegacyAnimation({
     <select
       aria-label={t('pg.strips.legacy')}
       value={value}
+      disabled={readOnly}
       onChange={(event) => {
+        if (editing.readOnly) return
         const assetId = event.currentTarget.value
         getStudioSync()?.transaction(({set}) =>
           set(object.props.animation, assetId),
@@ -165,6 +174,7 @@ export function useAnimationStrips(
   invalidate: () => void,
   placementKey: string,
 ) {
+  const editing = useProjectUserEditing(object?.address?.projectId)
   const config = useVal(object?.props.animationTracks) ?? ''
   const [statuses, setStatuses] = useState<
     ReadonlyMap<string, ClipResource['status']>
@@ -184,6 +194,11 @@ export function useAnimationStrips(
   const previousSampler = useRef<typeof sampler | null>(null)
   const [editorError, setEditorError] = useState('')
   const editorRef = useRef<ActionEditorSession | null>(null)
+  const cancelEditor = useCallback(() => {
+    editorRef.current?.cancel()
+    setEditorError('')
+  }, [])
+  useCancelUserEdit(editing, cancelEditor)
 
   const modelRig = useMemo(() => {
     const instanceRig = rigIdOf(instance)
@@ -320,7 +335,9 @@ export function useAnimationStrips(
   }, [object, state, invalidate, load, resources])
 
   function openAction(strip: AnimationStrip) {
-    if (!object || editorRef.current || getPoseSession()) return
+    if (!object || editing.readOnly || editorRef.current || getPoseSession())
+      return
+    const canApply = editing.guard()
     const sequence = object.sheet.sequence
     if (getSequenceEditorView(sequence)) return
     const latest = readState()
@@ -411,14 +428,16 @@ export function useAnimationStrips(
             0,
           )
         : 1,
-      onApply: (commit) =>
-        commitAnimationAction(object, found.strip, commit, durationMs),
+      onApply: (commit) => {
+        if (canApply())
+          commitAnimationAction(object, found.strip, commit, durationMs)
+      },
       onClose: () => {
         const pose = getPoseSession()
         if (pose?.key === placementKey && pose.target === 'draft')
           requestPoseCancel()
         sequence.position = sceneTimeMs / 1000
-        if (editorRef.current === session) {
+        if (editorRef.current === session && !editing.readOnly) {
           const current = readState()
           if (
             current.kind === 'tracks' &&
@@ -450,13 +469,15 @@ export function useAnimationStrips(
           placementKey={placementKey}
           onRequestBoneGizmo={
             poseEditing
-              ? () =>
+              ? () => {
+                  if (!canApply()) return
                   beginActionDraftPose(
                     placementKey,
                     session,
                     sampler,
                     invalidate,
                   )
+                }
               : undefined
           }
         />
@@ -604,6 +625,7 @@ export function useAnimationStrips(
     rig,
     statuses,
     editorError,
+    editing,
     state,
     instance,
     pathBound,
@@ -684,7 +706,7 @@ export function useAnimationStrips(
     pathConflict: readPathConflict,
     enterActionPose() {
       const action = editorRef.current
-      if (!action?.boneNames.length) return false
+      if (editing.readOnly || !action?.boneNames.length) return false
       return beginActionDraftPose(placementKey, action, sampler, invalidate)
     },
     sampleObjectAt(timeMs: number, exporting: boolean) {

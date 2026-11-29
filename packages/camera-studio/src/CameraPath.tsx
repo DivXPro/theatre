@@ -1,10 +1,15 @@
 import {useCurrentSheet} from '@dreamerbird/r3f'
 import {getStudioSync, onChange, types as t, val} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core/camera-studio'
-import {getStudio as getStudioInternal} from '@dreamerbird/studio/camera-studio'
-import getDeep from './getDeep'
-import type {IScrub, ISheet, ISheetObject} from '@dreamerbird/core'
-import React, {useEffect, useMemo, useRef, useState} from 'react'
+import type {ISheet, ISheetObject, ProjectId} from '@dreamerbird/core'
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {
+  type ProjectUserEditing,
+  useCancelUserEdit,
+  useProjectReadOnly,
+  useProjectUserEditing,
+} from './projectUserEditing'
+import {useTransformScrub} from './useTransformScrub'
 import {useFrame, useThree} from '@react-three/fiber'
 import type {ThreeEvent} from '@react-three/fiber'
 import {TransformControls} from '@react-three/drei'
@@ -62,6 +67,7 @@ import {
   unregisterSceneSheetObject,
 } from './agent/runtime/objectRuntime'
 import {registerPathSampler} from './agent/runtime/pathRuntime'
+import {useKeepPointsPropStatic} from './useKeepPointsPropStatic'
 
 /**
  * 运镜路径:一条可编辑的空间曲线(机位用,同一个组件将来可复用)。
@@ -238,36 +244,6 @@ export function usePathHasPoints(sheet: ISheet, metaKey: string): boolean {
  * 状态是半成品(轨道可能已在、后面的静态覆盖还没回放到),这时摊平会把
  * 过期值重新固化成最新静态值,名单"清空又复活"就是这么来的。
  */
-function useKeepPointsPropStatic(meta: ISheetObject<{points: string}>) {
-  useEffect(() => {
-    const internal = privateAPI(meta)
-    let cancelled = false
-    let untap: (() => void) | undefined
-    void getStudioInternal().initialized.then(() => {
-      if (cancelled) return
-      untap = onChange(
-        internal.template.getMapOfValidSequenceTracks_forStudio(),
-        (tracks) => {
-          if (typeof getDeep(tracks, ['points']) !== 'string') return
-          getStudioInternal().transaction(({stateEditors}) => {
-            stateEditors.coreByProject.historic.sheetsById.sequence.setPrimitivePropAsStatic(
-              {
-                ...internal.address,
-                pathToProp: ['points'],
-                value: meta.value.points,
-              },
-            )
-          }, false)
-        },
-      )
-    })
-    return () => {
-      cancelled = true
-      untap?.()
-    }
-  }, [meta])
-}
-
 // ---------------------------------------------------------------------------
 // 采样登记表:metaKey → 最新名单 + 曲线 + 进度锚点 + 整体变换矩阵(名单
 // 变化时重建曲线,弧长缓存随曲线失效;矩阵随变换属性值变化原地更新)
@@ -500,6 +476,8 @@ export function CameraPath({
   progressOf: () => number
 }) {
   const sheet = useCurrentSheet()!
+  const userEditing = useProjectUserEditing(sheet.address?.projectId)
+  const readOnly = useProjectReadOnly(userEditing)
   const meta = useMemo(() => getPathMeta(sheet, metaKey), [sheet, metaKey])
   // 卸载即脱离:注册表移除(含撤销"添加路径")会卸载本组件;路径对象
   // 不是 editable,不自动脱离,这里兜底。removePathFromRegistry 已显式
@@ -528,10 +506,11 @@ export function CameraPath({
     left: null,
     right: null,
   })
-  const scrubRef = useRef<IScrub | undefined>(undefined)
-  // Blender 式模态抓取:G 键抓控制点 / 按住手柄圆点直接拖,共用一套
-  const {start: startGrab, active: grabActive} = useModalGrab()
   const invalidate = useThree((s) => s.invalidate)
+  const transform = useTransformScrub(userEditing, invalidate)
+  const {controlsRef: pointGizmoRef, scrubRef, cancel: cancelDrag} = transform
+  // Blender 式模态抓取:G 键抓控制点 / 按住手柄圆点直接拖,共用一套
+  const {start: startGrab, active: grabActive} = useModalGrab(userEditing)
 
   // 路径整体变换(Blender 物体模式):线/控制点/手柄/进度标记全挂在
   // 这个分组下,组内一律用局部坐标;世界位置由分组的变换算。分组本体
@@ -677,13 +656,12 @@ export function CameraPath({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && scrubRef.current) {
-        scrubRef.current.discard()
-        scrubRef.current = undefined
+        cancelDrag()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [cancelDrag, scrubRef])
 
   // 进度标记 + 手柄连线:每帧跟(进度属性可能在上时间轴播放)
   useFrame(() => {
@@ -832,26 +810,29 @@ export function CameraPath({
     : undefined
 
   // 点手柄的 controls 实例(ref 回调里填),给"节点被移除即摘手柄"用
-  const pointGizmoRef = useRef<{detach?: () => void} | null>(null)
   // 手柄附着的点网格被移出场景(删点/撤销/整条路径卸载)时立刻摘手柄:
   // gizmoTarget 是渲染期读 ref 算出来的,删除点的那次渲染还会拿到已死的
   // 网格,React 下一次渲染才摘掉——空窗期 helper 每帧更新会撞 three 的
   // "must be a part of the scene graph" 报错。'removed' 事件同步于移除
   useEffect(() => {
     if (!gizmoTarget) return
-    const detach = () => pointGizmoRef.current?.detach?.()
+    const detach = () => {
+      cancelDrag()
+      pointGizmoRef.current?.detach()
+    }
     gizmoTarget.addEventListener('removed', detach)
     return () => gizmoTarget.removeEventListener('removed', detach)
-  }, [gizmoTarget])
+  }, [gizmoTarget, cancelDrag, pointGizmoRef])
 
   const onGizmoDown = () => {
+    if (!transform.start()) return
     suppressSelectBriefly()
-    scrubRef.current = getStudioSync()?.scrub()
   }
   const onGizmoChange = () => {
     suppressSelectBriefly()
-    const scrub = scrubRef.current
-    if (!scrub || !selectedKey) return
+    const current = scrubRef.current
+    if (!current?.canEdit() || !selectedKey) return
+    const {scrub} = current
     const node = pointNodesRef.current.get(selectedKey)
     if (!node) return
     const p = node.position
@@ -866,8 +847,7 @@ export function CameraPath({
   }
   const onGizmoUp = () => {
     suppressSelectBriefly()
-    scrubRef.current?.commit()
-    scrubRef.current = undefined
+    transform.finish()
   }
 
   const handles = selectedEntry
@@ -878,7 +858,12 @@ export function CameraPath({
   // Esc 取消);拖的是"手柄相对控制点的偏移",平面过手柄起点
   const startHandleDrag =
     (side: 'left' | 'right') => (event: ThreeEvent<PointerEvent>) => {
-      if (isSelectSuppressed() || event.nativeEvent.button !== 0) return
+      if (
+        userEditing.readOnly ||
+        isSelectSuppressed() ||
+        event.nativeEvent.button !== 0
+      )
+        return
       event.stopPropagation()
       if (!selectedEntry || !handles) return
       const baseline = entries
@@ -937,7 +922,7 @@ export function CameraPath({
   }
   const handlePathContextMenu = (event: ThreeEvent<MouseEvent>) => {
     // 镜头视角下路径不可见,右键不响应(线还在原地,只是没画)
-    if (hidden) return
+    if (hidden || userEditing.readOnly) return
     event.stopPropagation()
     event.nativeEvent.preventDefault()
     onContextMenu(metaKey, event.nativeEvent.clientX, event.nativeEvent.clientY)
@@ -989,7 +974,7 @@ export function CameraPath({
               />
             </mesh>
           ))}
-        {editing && !hidden && selectedEntry && handles && (
+        {editing && !hidden && !readOnly && selectedEntry && handles && (
           <>
             <primitive object={handleLineL} />
             <primitive object={handleLineR} />
@@ -1022,7 +1007,7 @@ export function CameraPath({
           </>
         )}
       </primitive>
-      {editing && !hidden && !grabActive && gizmoTarget && (
+      {editing && !hidden && !readOnly && !grabActive && gizmoTarget && (
         <TransformControls
           ref={(controls: any) => {
             pointGizmoRef.current = controls
@@ -1051,15 +1036,19 @@ export function CameraPath({
 // 这些(见菜单设计文档)。选中点的数值/锚点编辑在它下面的 PathPointEditor。
 
 export function PathEditBar({
+  projectId,
   hasSelection,
   onAddPoint,
   onDeleteSelected,
 }: {
+  projectId?: ProjectId
   hasSelection: boolean
   onAddPoint: () => void
   onDeleteSelected: () => void
 }) {
   const t = useT()
+  const editing = useProjectUserEditing(projectId)
+  const readOnly = useProjectReadOnly(editing)
   const btn = (disabled: boolean): React.CSSProperties => ({
     padding: '3px 10px',
     borderRadius: 4,
@@ -1089,16 +1078,21 @@ export function PathEditBar({
       }}
     >
       <button
-        style={btn(false)}
-        onClick={onAddPoint}
+        style={btn(readOnly)}
+        disabled={readOnly}
+        onClick={() => {
+          if (!editing.readOnly) onAddPoint()
+        }}
         title={t('pg.pathEdit.appendHint')}
       >
         {t('pg.pathEdit.add')}
       </button>
       <button
-        style={btn(!hasSelection)}
-        disabled={!hasSelection}
-        onClick={onDeleteSelected}
+        style={btn(readOnly || !hasSelection)}
+        disabled={readOnly || !hasSelection}
+        onClick={() => {
+          if (!editing.readOnly) onDeleteSelected()
+        }}
         title={t(
           hasSelection ? 'pg.pathEdit.deleteHint' : 'pg.pathEdit.selectHint',
         )}
@@ -1134,6 +1128,8 @@ export function PathPointEditor({
   progressKeyframes?: readonly {position: number; value: number}[]
 }) {
   const t = useT()
+  const editing = useProjectUserEditing(sheet.address?.projectId)
+  const readOnly = useProjectReadOnly(editing)
   const meta = useMemo(() => getPathMeta(sheet, metaKey), [sheet, metaKey])
   const entries = usePathPointEntries(meta)
   const curve = useMemo(() => buildCurve(entries), [entries])
@@ -1150,6 +1146,7 @@ export function PathPointEditor({
     .map((k) => k.position)
 
   const commitU = (v: number) => {
+    if (editing.readOnly) return
     const studio = getStudioSync()
     if (!studio) return
     const scrub = studio.scrub()
@@ -1162,6 +1159,7 @@ export function PathPointEditor({
     scrub.commit()
   }
   const resetU = () => {
+    if (editing.readOnly) return
     const studio = getStudioSync()
     if (!studio) return
     const scrub = studio.scrub()
@@ -1199,9 +1197,12 @@ export function PathPointEditor({
       {(['x', 'y', 'z'] as const).map((axis) => (
         <AxisInput
           key={axis}
+          editing={editing}
+          readOnly={readOnly}
           axis={axis}
           value={entry.position[axis]}
           onCommit={(v) => {
+            if (editing.readOnly) return
             const studio = getStudioSync()
             if (!studio) return
             const scrub = studio.scrub()
@@ -1222,6 +1223,8 @@ export function PathPointEditor({
       ))}
       {isMiddle && (
         <NumberInput
+          editing={editing}
+          readOnly={readOnly}
           label={t('pg.pathEdit.progress')}
           title={t('pg.pathEdit.progressHint')}
           value={Math.round(uEffective * 1000) / 1000}
@@ -1232,6 +1235,7 @@ export function PathPointEditor({
       )}
       {isMiddle && entry.u !== undefined && (
         <button
+          disabled={readOnly}
           onClick={resetU}
           title={t('pg.pathEdit.autoHint')}
           style={{
@@ -1249,7 +1253,10 @@ export function PathPointEditor({
       )}
       {onPinAtPlayhead && (
         <button
-          onClick={() => onPinAtPlayhead(uEffective)}
+          disabled={readOnly}
+          onClick={() => {
+            if (!editing.readOnly) onPinAtPlayhead(uEffective)
+          }}
           title={t('pg.pathEdit.pinHint')}
           style={{
             background: 'var(--cs-theme-selected-background, #3a4a66)',
@@ -1278,10 +1285,14 @@ export function PathPointEditor({
 }
 
 function AxisInput({
+  editing,
+  readOnly,
   axis,
   value,
   onCommit,
 }: {
+  editing: ProjectUserEditing
+  readOnly: boolean
   axis: 'x' | 'y' | 'z'
   value: number
   onCommit: (v: number) => void
@@ -1289,6 +1300,8 @@ function AxisInput({
   const t = useT()
   return (
     <NumberInput
+      editing={editing}
+      readOnly={readOnly}
       label={axis}
       title={t('pg.pathEdit.pointCoordinates')}
       value={value}
@@ -1301,6 +1314,8 @@ function AxisInput({
 
 /** 通用数值输入:未聚焦显示外部值(拖箭头/撤销实时反映),聚焦后是本地草稿,回车/失焦提交 */
 function NumberInput({
+  editing,
+  readOnly,
   label,
   title,
   value,
@@ -1308,6 +1323,8 @@ function NumberInput({
   width,
   onCommit,
 }: {
+  editing: ProjectUserEditing
+  readOnly: boolean
   label: string
   title?: string
   value: number
@@ -1316,13 +1333,19 @@ function NumberInput({
   onCommit: (v: number) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const guard = useRef<(() => boolean) | null>(null)
+  const cancel = useCallback(() => {
+    guard.current = null
+    setDraft(null)
+  }, [])
+  useCancelUserEdit(editing, cancel)
   const shown = draft ?? String(Math.round(value * 1000) / 1000)
   const commit = () => {
-    if (draft !== null) {
+    if (guard.current?.() && draft !== null) {
       const v = Number(draft)
       if (Number.isFinite(v) && v !== value) onCommit(v)
     }
-    setDraft(null)
+    cancel()
   }
   return (
     <label
@@ -1339,10 +1362,17 @@ function NumberInput({
       </span>
       <input
         type="number"
+        disabled={readOnly}
         step={step}
         value={shown}
-        onFocus={() => setDraft(shown)}
-        onChange={(e) => setDraft(e.target.value)}
+        onFocus={() => {
+          if (editing.readOnly) return
+          guard.current = editing.guard()
+          setDraft(shown)
+        }}
+        onChange={(e) => {
+          if (guard.current?.()) setDraft(e.target.value)
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur()

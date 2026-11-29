@@ -9,12 +9,15 @@ function StringLiteralPropEditor<TLiteralOptions extends string>({
   editingTools,
   value,
   autoFocus,
+  readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_StringLiteral<TLiteralOptions>>) {
+  const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
   const onChange = useCallback(
     (val: TLiteralOptions) => {
+      if (readOnly) return
       editingTools.permanentlySetValue(val)
     },
-    [propConfig, editingTools],
+    [propConfig, editingTools, readOnly],
   )
 
   // 选项可以是函数(动态选项,比如库里的动作列表),渲染时现取;
@@ -30,6 +33,7 @@ function StringLiteralPropEditor<TLiteralOptions extends string>({
       onChange={onChange}
       options={options}
       autoFocus={autoFocus}
+      disabled={readOnly}
     />
   ) : (
     <BasicSwitch
@@ -37,6 +41,7 @@ function StringLiteralPropEditor<TLiteralOptions extends string>({
       onChange={onChange}
       options={options}
       autoFocus={autoFocus}
+      disabled={readOnly}
     />
   )
 }

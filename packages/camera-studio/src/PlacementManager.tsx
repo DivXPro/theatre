@@ -1,12 +1,18 @@
-import {editable as e} from '@dreamerbird/r3f'
+import {editable as e, useCurrentSheet} from '@dreamerbird/r3f'
 import {getStudioSync, onChange, types as t, val} from '@dreamerbird/core'
-import type {IProject, IScrub, ISheet, ISheetObject} from '@dreamerbird/core'
+import type {IProject, ISheet, ISheetObject} from '@dreamerbird/core'
 import {
   type ObjectAddressKey,
   privateAPI,
 } from '@dreamerbird/core/camera-studio'
 import {useVal} from '@dreamerbird/react'
 import {translate} from '@dreamerbird/studio/i18n'
+import {
+  useCancelUserEdit,
+  useProjectReadOnly,
+  useProjectUserEditing,
+} from './projectUserEditing'
+import {useTransformScrub} from './useTransformScrub'
 // 内部 Studio 通道:删除合并事务需要 stateEditors.forgetObject
 // (按地址清持久数据,不要求对象已挂载)——与 keyframeTracks 同先例
 import {getStudio} from '@dreamerbird/studio/camera-studio'
@@ -84,6 +90,7 @@ import {
   enterPoseSession,
   getPoseSession,
   noteModelDoubleClick,
+  requestPoseCancel,
   usePoseSessionKey,
 } from './poseMode/poseSession'
 import {resolveControlSpec} from './poseMode/controlSpec'
@@ -611,9 +618,18 @@ function makeGhost(fbx: Group): Group {
  * 静态覆盖同一个 scrub,一步撤销);取消/确认后释放 blob URL。
  */
 export function usePlacementController(project: IProject, sheet: ISheet) {
+  const editing = useProjectUserEditing(project.address?.projectId)
   const [placing, setPlacing] = useState<PlacingState | null>(null)
   const placingRef = useRef<PlacingState | null>(null)
-  const getPlacing = useCallback(() => placingRef.current, [])
+  const confirmedPlacement = useRef<{
+    key: string
+    persisted: Promise<void>
+  } | null>(null)
+  const requestId = useRef(0)
+  const getPlacing = useCallback(
+    () => (editing.readOnly ? null : placingRef.current),
+    [editing],
+  )
   const updatePlacing = useCallback((next: PlacingState | null) => {
     placingRef.current = next
     setPlacing(next)
@@ -622,20 +638,40 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
   const [pendingEntries, setPendingEntries] = useState<PendingPlacementEntry[]>(
     [],
   )
-  const enqueuePlacement = useCallback(
-    (label: string, entry: Omit<PendingPlacementEntry, 'key' | 'pending'>) => {
-      const pending = pendingRef.current
-      const key = uniquePlacedModelKey(sheet, label, pending.keys())
+  const reservePlacement = useCallback(
+    (label: string) => {
+      const keys = [...pendingRef.current.keys()]
+      if (confirmedPlacement.current) keys.push(confirmedPlacement.current.key)
+      const key = uniquePlacedModelKey(sheet, label, keys)
       const persisted = createPlacementWaiter(key)
-      persisted.catch(() => {})
-      pending.set(key, {...entry, key, pending: true})
-      setPendingEntries(Array.from(pending.values()))
+      void persisted.catch(() => {})
       return {key, persisted}
     },
     [sheet],
   )
+  const enqueuePlacement = useCallback(
+    (
+      label: string,
+      entry: Omit<PendingPlacementEntry, 'key' | 'pending'>,
+      {key, persisted} = reservePlacement(label),
+    ) => {
+      const pending = pendingRef.current
+      pending.set(key, {...entry, key, pending: true})
+      setPendingEntries(Array.from(pending.values()))
+      return {key, persisted}
+    },
+    [reservePlacement],
+  )
 
   const releasePreview = useCallback(() => {
+    requestId.current++
+    if (confirmedPlacement.current) {
+      rejectPlacement(
+        confirmedPlacement.current.key,
+        new Error('[placement] Cancelled before the model finished loading'),
+      )
+      confirmedPlacement.current = null
+    }
     const current = placingRef.current
     placingRef.current = null
     if (!current) return
@@ -651,11 +687,23 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
     releasePreview()
     updatePlacing(null)
   }, [releasePreview, updatePlacing])
+  const cancelDraft = useCallback(() => {
+    if (!confirmedPlacement.current) cancelPlacing()
+  }, [cancelPlacing])
+  useCancelUserEdit(editing, cancelDraft)
 
   const startPlacing = useCallback(
     async (file: File) => {
+      if (editing.readOnly || confirmedPlacement.current) return
+      const canEdit = editing.guard()
+      const request = ++requestId.current
+      const isCurrent = () =>
+        canEdit() &&
+        !confirmedPlacement.current &&
+        request === requestId.current
       // 等 attach 完成:占位存储的 createAsset 会直接抛错
       await project.ready
+      if (!isCurrent()) return
       const storage = assetStorageOf(project)
       if (!storage) {
         console.warn('[placement] 没有 studio 资产存储,无法放置')
@@ -669,7 +717,7 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
         console.warn('[placement] 创建资产失败', err)
         return
       }
-      if (!assetId) return
+      if (!assetId || !isCurrent()) return
       releasePreview()
       updatePlacing({
         url: URL.createObjectURL(file),
@@ -677,7 +725,7 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
         source: {type: 'local', file, assetId},
       })
     },
-    [project, releasePreview, updatePlacing],
+    [editing, project, releasePreview, updatePlacing],
   )
 
   const commitLibraryPlacement = useCallback(
@@ -686,12 +734,18 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
       position: Vec3,
       loaded: LoadedLibraryModel,
     ) => {
-      enqueuePlacement(current.label, {
-        libraryEntryId: current.source.entryId,
-        position,
-        loaded,
-        selectOnPersist: true,
-      })
+      const reservation = confirmedPlacement.current ?? undefined
+      confirmedPlacement.current = null
+      enqueuePlacement(
+        current.label,
+        {
+          libraryEntryId: current.source.entryId,
+          position,
+          loaded,
+          selectOnPersist: true,
+        },
+        reservation,
+      )
       updatePlacing(null)
     },
     [enqueuePlacement, updatePlacing],
@@ -699,6 +753,8 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
 
   const startPlacingFromLibrary = useCallback(
     async (entry: ModelEntry, mode: LibraryPlacingState['mode'] = 'click') => {
+      if (editing.readOnly) return
+      const canEdit = editing.guard()
       const previous = placingRef.current
       if (previous && 'mode' in previous && previous.point) return
       releasePreview()
@@ -713,7 +769,12 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
       try {
         const loaded = await loadLibraryModel(entry.id)
         const current = placingRef.current
-        if (!current || !('mode' in current) || current.source !== source) {
+        if (
+          !current ||
+          !('mode' in current) ||
+          current.source !== source ||
+          (!canEdit() && !confirmedPlacement.current)
+        ) {
           disposeObjectTree(loaded.group)
           return
         }
@@ -724,16 +785,27 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
         }
       } catch (err) {
         if (placingRef.current?.source === source) {
+          if (confirmedPlacement.current) {
+            rejectPlacement(confirmedPlacement.current.key, err)
+            confirmedPlacement.current = null
+          }
           cancelPlacing()
-          throw err
+          if (canEdit()) throw err
         }
       }
     },
-    [cancelPlacing, commitLibraryPlacement, releasePreview, updatePlacing],
+    [
+      editing,
+      cancelPlacing,
+      commitLibraryPlacement,
+      releasePreview,
+      updatePlacing,
+    ],
   )
 
   const confirmPlacing = useCallback(
     (point: Vec3) => {
+      if (editing.readOnly) return
       const current = placingRef.current
       if (!current) return
       if ('mode' in current) {
@@ -741,6 +813,7 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
         if (current.loaded) {
           commitLibraryPlacement(current, point, current.loaded)
         } else {
+          confirmedPlacement.current = reservePlacement(current.label)
           updatePlacing({...current, point})
         }
         return
@@ -751,7 +824,14 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
       })
       cancelPlacing()
     },
-    [cancelPlacing, commitLibraryPlacement, enqueuePlacement, updatePlacing],
+    [
+      editing,
+      cancelPlacing,
+      commitLibraryPlacement,
+      enqueuePlacement,
+      reservePlacement,
+      updatePlacing,
+    ],
   )
 
   /** 宿主和 Agent 提供明确落点,直接排队创建。 */
@@ -1351,6 +1431,14 @@ function PlacedModelCore({
   selectLocked?: boolean
   onObjectMenu?: (key: string, x: number, y: number) => void
 }) {
+  const editing = useProjectUserEditing(sheet.address?.projectId)
+  useLayoutEffect(
+    () =>
+      editing.onCancel(() => {
+        if (getPoseSession()?.key === entry.key) requestPoseCancel()
+      }),
+    [editing, entry.key],
+  )
   // 三条来源路径(库 GLB / 本地 FBX / 基础几何体)都在这里汇合:挂载即「这个模型
   // 落定了」,上报首屏闸门(失败路径由 PlacedModelErrorBoundary 上报)
   useEffect(() => {
@@ -1465,7 +1553,7 @@ function PlacedModelCore({
     if (selectLocked || isSelectSuppressed()) return
     // 摆姿势期间单击(自己或别的模型)都不改选中;stopPropagation 保持
     // "点击被模型处理"的语义,onPointerMissed 不会触发
-    if (getPoseSession()) {
+    if (getPoseSession() && !editing.readOnly) {
       event.stopPropagation()
       return
     }
@@ -1479,7 +1567,7 @@ function PlacedModelCore({
   // 右键:选中自己 + 弹操作菜单(切换手柄模式/删除)。
   // 放置模式下右键是取消放置(PlacementRig 的监听),这里不抢。
   const openMenu = (event: ThreeEvent<MouseEvent>) => {
-    if (selectLocked || !onObjectMenu) return
+    if (selectLocked || !onObjectMenu || editing.readOnly) return
     event.stopPropagation()
     event.nativeEvent.preventDefault()
     const studio = getStudioSync()
@@ -1497,7 +1585,7 @@ function PlacedModelCore({
   // App 的"双击空白退出"靠它区分落在模型上的双击。
   const enterPoseViaDoubleClick = (event: ThreeEvent<MouseEvent>) => {
     noteModelDoubleClick(event.nativeEvent.timeStamp)
-    if (selectLocked || isSelectSuppressed()) return
+    if (selectLocked || isSelectSuppressed() || editing.readOnly) return
     const studio = getStudioSync()
     if (!studio || !objRef.current) return
     // 未选中不进:双击的第一击已由 selectSelf 选中,第二击这里自然满足
@@ -1614,25 +1702,32 @@ function PlacedModelCore({
   // 幂等——新值已存在或旧值双空即不触发;迁移后旧 override unset 即天然标记
   useEffect(() => {
     if (!sheetObject) return
-    const legacyPose = (val(sheetObject.props.pose) as string) ?? ''
-    const legacyOverride = (val(sheetObject.props.poseOverride) as string) ?? ''
-    const migrated = computeLegacyPoseMigration({
-      pose: legacyPose,
-      poseOverride: legacyOverride,
-    })
-    // 至多一次(spec §9.2):override 空=天然标记;裸 id 迁移靠「结果与现值相同」
-    // 判定——已迁移过的对象两个开关都假,不再开事务(否则每次挂载重复同值写,
-    // 空撤销步/saaz 噪音)
-    const needsSet = migrated !== null && migrated !== legacyPose
-    const needsUnset = !!legacyOverride.trim()
-    if (!needsSet && !needsUnset) return
-    const studio = getStudioSync()
-    if (!studio) return
-    studio.transaction(({set, unset}) => {
-      if (needsSet && migrated !== null) set(sheetObject.props.pose, migrated)
-      if (needsUnset) unset(sheetObject.props.poseOverride)
-    })
-  }, [sheetObject])
+    const migrate = () => {
+      const legacyPose = (val(sheetObject.props.pose) as string) ?? ''
+      const legacyOverride =
+        (val(sheetObject.props.poseOverride) as string) ?? ''
+      const migrated = computeLegacyPoseMigration({
+        pose: legacyPose,
+        poseOverride: legacyOverride,
+      })
+      // 至多一次(spec §9.2):override 空=天然标记;裸 id 迁移靠「结果与现值相同」
+      // 判定——已迁移过的对象两个开关都假,不再开事务(否则每次挂载重复同值写,
+      // 空撤销步/saaz 噪音)
+      const needsSet = migrated !== null && migrated !== legacyPose
+      const needsUnset = !!legacyOverride.trim()
+      if (!needsSet && !needsUnset) return
+      const studio = getStudioSync()
+      if (!studio) return
+      studio.transaction(({set, unset}) => {
+        if (needsSet && migrated !== null) set(sheetObject.props.pose, migrated)
+        if (needsUnset) unset(sheetObject.props.poseOverride)
+      })
+    }
+    // 恢复/镜像对象也可能带旧字段。只读代次只负责展示，迁移留待对象在
+    // 可编辑代次重新挂载；解锁时补跑会把镜像快照回写出去。
+    if (editing.readOnly) return
+    migrate()
+  }, [editing, sheetObject])
   const poseBones = useMemo(
     () => poseProp.resolveBones(parsePoseValue(poseJson)),
     // libResolveTick:库引用异步解析到手后 onReady 自增,静止态下逼 memo 重算
@@ -2013,7 +2108,7 @@ function PlacedModelCore({
           }
         })
         scrub.commit()
-        if ('selectOnPersist' in entry && entry.selectOnPersist)
+        if (entry.selectOnPersist && !editing.readOnly)
           studio.setSelection([obj])
         onPersisted(entry.key)
         // Agent models.create 的 mounted 信号(Task 8):注册表提交 +
@@ -2066,7 +2161,10 @@ function PlacedModelCore({
             preparePose={preparePose}
           />
           {/* 浮动小条跟模型走(挂头骨锚点):移动/旋转互斥切换,与 W/E 键同一状态源 */}
-          <PoseModeBar instance={instance} />
+          <PoseModeBar
+            instance={instance}
+            projectId={sheet.address?.projectId}
+          />
         </>
       )}
       {characterNameStyle && characterNameAnchor && (
@@ -2147,10 +2245,13 @@ export type GizmoMode = 'select' | 'translate' | 'rotate' | 'scale'
  * G 另有模态抓取(选中对象跟随鼠标,见 SelectionGizmo);W/R/S 只切模式。
  * 返回 [当前模式, 设置模式]——顶栏模式组和右键菜单都用设置接口切模式。
  */
-export function useGizmoMode(): [GizmoMode, (mode: GizmoMode) => void] {
+export function useGizmoMode(
+  canEdit: () => boolean,
+): [GizmoMode, (mode: GizmoMode) => void] {
   const [mode, setMode] = useState<GizmoMode>('select')
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
+      if (!canEdit()) return
       const target = ev.target as HTMLElement | null
       if (
         target &&
@@ -2176,7 +2277,7 @@ export function useGizmoMode(): [GizmoMode, (mode: GizmoMode) => void] {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [canEdit])
   return [mode, setMode]
 }
 
@@ -2302,8 +2403,11 @@ export function SelectionGizmo({
   const invalidate = useThree((s) => s.invalidate)
   const camera = useThree((s) => s.camera)
   const gl = useThree((s) => s.gl)
-  const scrubRef = useRef<IScrub | undefined>(undefined)
-  const controlsRef = useRef<{detach?: () => void} | null>(null)
+  const sheet = useCurrentSheet()
+  const editing = useProjectUserEditing(sheet?.address?.projectId)
+  const readOnly = useProjectReadOnly(editing)
+  const transform = useTransformScrub(editing, invalidate)
+  const {controlsRef, scrubRef, cancel} = transform
   // 中心等比块的拖动修正:three-stdlib 对 axis==='XYZ' 用
   // |pointEnd|/|pointStart| 算系数,抓点离手柄中心越近分母越小,轻轻一拖
   // 就是几百倍。这里在写回前改用屏幕空间径向映射:以抓手处相对手柄中心
@@ -2323,7 +2427,7 @@ export function SelectionGizmo({
   }, [])
   // G 键模态抓取(Blender):选中对象跟随鼠标(过起点、正对相机的平面),
   // X/Y/Z 锁轴,左键/回车确认,右键/Esc 废弃弹回;和路径控制点共用一套
-  const {start: startGrab, active: grabActive} = useModalGrab()
+  const {start: startGrab, active: grabActive} = useModalGrab(editing)
   const poseKey = usePoseSessionKey()
   // 姿势模式期间:被摆模型的三轴手柄让位给 threeIK 操纵器(描边保留——只取
   // 模型子树,控制点不在其中,互不干扰)
@@ -2336,9 +2440,10 @@ export function SelectionGizmo({
     const studio = getStudioSync()
     if (!studio) return
     const sync = () => {
-      const selected = studio.selection.find((item) =>
-        getGizmoTargetEntry(item as ISheetObject<any>),
-      ) as ISheetObject<any> | undefined
+      const selected = studio.selection.find((item) => {
+        const obj = item as ISheetObject<any>
+        return obj.sheet === sheet && getGizmoTargetEntry(obj)
+      }) as ISheetObject<any> | undefined
       const entry = selected && getGizmoTargetEntry(selected)
       setTarget(
         selected && entry
@@ -2355,7 +2460,7 @@ export function SelectionGizmo({
       offRegistry()
       untapSelection()
     }
-  }, [invalidate])
+  }, [invalidate, sheet])
 
   // G:对当前选中对象起模态抓取(写回 position;旋转/缩放的模态版暂无,
   // R/S 只切模式)。抓取平面/写回都是世界坐标,落属性时换算回节点本地
@@ -2393,7 +2498,7 @@ export function SelectionGizmo({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hidden, target, startGrab])
+  }, [hidden, target, startGrab, scrubRef])
 
   // 附着节点被移出场景(对象被删/卸载)时立刻摘掉手柄:否则 React
   // 重渲染前的空窗期里,helper 每帧更新都会撞 three 的
@@ -2404,18 +2509,20 @@ export function SelectionGizmo({
     if (!target) return
     const node = target.node
     const detach = () => {
+      cancel()
       controlsRef.current?.detach?.()
       setTarget((t) => (t && t.node === node ? null : t))
     }
     node.addEventListener('removed', detach)
     return () => node.removeEventListener('removed', detach)
-  }, [target])
+  }, [target, cancel, controlsRef])
 
   // 卸载兜底:对象被撤销掉(节点已不在场景里)时不挂手柄;
   // 模态抓取期间也不挂:两套拖动不撞车(抓取结束后自动回来);
   // 选择模式(W)只点选不挂手柄(Blender 的 Select 工具)
   const showControls =
     !hidden &&
+    !readOnly &&
     !!target &&
     !!target.node.parent &&
     !grabActive &&
@@ -2445,8 +2552,8 @@ export function SelectionGizmo({
           object={target.node}
           mode={mode}
           onMouseDown={() => {
+            if (!transform.start()) return
             suppressSelectBriefly()
-            scrubRef.current = getStudioSync()?.scrub()
             invalidate()
             const axis = (controlsRef.current as any)?.axis
             if (mode === 'scale' && axis === 'XYZ') {
@@ -2480,8 +2587,9 @@ export function SelectionGizmo({
           onObjectChange={() => {
             suppressSelectBriefly()
             invalidate()
-            const scrub = scrubRef.current
-            if (!scrub) return
+            const current = scrubRef.current
+            if (!current?.canEdit()) return
+            const {scrub} = current
             const node = target.node
             scrub.capture(({set}) => {
               // 旋转/缩放写回的是节点本地值:theatre 的 rotation/scale 属性
@@ -2511,8 +2619,7 @@ export function SelectionGizmo({
           }}
           onMouseUp={() => {
             suppressSelectBriefly()
-            scrubRef.current?.commit()
-            scrubRef.current = undefined
+            transform.finish()
             uniDragRef.current = null
           }}
         />

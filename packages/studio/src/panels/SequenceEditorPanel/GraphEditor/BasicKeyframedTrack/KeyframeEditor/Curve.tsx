@@ -119,6 +119,7 @@ function useConnectorContextMenu(node: SVGElement | null, props: IProps) {
   ]
 
   return useContextMenu(node, {
+    projectId: props.sheetObject.address.projectId,
     items: () => {
       return [
         {

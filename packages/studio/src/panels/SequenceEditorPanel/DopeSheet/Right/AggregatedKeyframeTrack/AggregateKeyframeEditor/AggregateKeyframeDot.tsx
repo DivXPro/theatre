@@ -4,6 +4,7 @@ import usePresence, {
   PresenceFlag,
 } from '@dreamerbird/studio/uiComponents/usePresence'
 import useContextMenu from '@dreamerbird/studio/uiComponents/simpleContextMenu/useContextMenu'
+import {val} from '@dreamerbird/dataverse'
 import type {IAggregateKeyframeEditorProps} from './AggregateKeyframeEditor'
 import type {IAggregateKeyframeEditorUtils} from './useAggregateKeyframeEditorUtils'
 import {AggregateKeyframeVisualDot, HitZone} from './AggregateKeyframeVisualDot'
@@ -27,6 +28,7 @@ import type {
   SequenceEditorTree_SheetObject,
 } from '@dreamerbird/studio/panels/SequenceEditorPanel/layout/tree'
 import type {KeyframeWithTrack} from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/Right/collectAggregateKeyframes'
+import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 
 type IAggregateKeyframeDotProps = {
   editorProps: IAggregateKeyframeEditorProps
@@ -104,6 +106,7 @@ export function AggregateKeyframeDot(
             ?.children ?? null
         : propWithChildrenBuild(props.editorProps.viewModel, cur.keyframes)
             ?.children ?? null,
+    val(props.editorProps.layoutP.sheet.address.projectId),
   )
 
   const presence = usePresence(props.utils.itemKey)
@@ -157,9 +160,14 @@ function useAggregateKeyframeContextMenu(
 ) {
   return useContextMenu(target, {
     displayName: 'Aggregate Keyframe',
+    projectId: val(props.editorProps.layoutP.sheet.address.projectId),
     items: () => {
       const viewModel = props.editorProps.viewModel
       const selection = props.editorProps.selection
+      const projectId =
+        viewModel.type === 'sheet'
+          ? viewModel.sheet.address.projectId
+          : viewModel.sheetObject.address.projectId
 
       return [
         {
@@ -229,6 +237,7 @@ function useAggregateKeyframeContextMenu(
           type: 'normal',
           label: selection ? 'Delete (selection)' : 'Delete',
           callback: () => {
+            if (isProjectReadOnly(projectId)) return
             if (selection) {
               selection.delete()
             } else {

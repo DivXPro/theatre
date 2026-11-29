@@ -68,6 +68,7 @@ const ObjectsList: React.FC<{
         },
       ],
     }),
+    sheet.address.projectId,
   )
 
   return usePrism(() => {
@@ -244,8 +245,7 @@ const MergedObjectItem: React.FC<{
     })
   }
   const selection = useVal(outlineSelection)
-  const {targetRef, displayName, editingMode, submitEditing, cancelEditing} =
-    useOutlineObjectMenu(sheetObject)
+  const {targetRef, displayName, rename} = useOutlineObjectMenu(sheetObject)
   return (
     <BaseItem
       select={select}
@@ -258,11 +258,7 @@ const MergedObjectItem: React.FC<{
       children={children}
       collapsed={collapsed}
       setIsCollapsed={setIsCollapsed}
-      rename={{
-        editing: editingMode !== null,
-        onSubmit: submitEditing,
-        onCancel: cancelEditing,
-      }}
+      rename={rename}
     />
   )
 }

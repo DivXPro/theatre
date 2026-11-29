@@ -20,6 +20,8 @@ import type {ReactElement, ReactNode} from 'react'
 import {act} from 'react-dom/test-utils'
 import ReactDOM from 'react-dom/client'
 import {IDBFactory} from 'fake-indexeddb'
+import type {ProjectId} from '@dreamerbird/core'
+import {setProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 import {
   I18nProvider,
   getLanguage,
@@ -28,6 +30,8 @@ import {
 } from '@dreamerbird/studio/i18n'
 import {getHostFlowsHandle} from './hostFlows'
 import {setUiConfig} from './uiConfig'
+import {registerModelPicker, unregisterModelPicker} from './pickerRegistry'
+import type {ModelPickerProps} from './pickerRegistry'
 import * as cameraI18n from './i18n'
 import type {CameraSceneProps} from './config'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -80,13 +84,16 @@ jest.doMock('./TopToolbar', () => ({
   TopToolbar: ({
     onExportImage,
     onExportVideo,
+    onToggleModelLibrary,
   }: {
     onExportImage?: () => void
     onExportVideo?: () => void
+    onToggleModelLibrary?: () => void
   }) => (
     <>
       <button onClick={onExportImage}>Export test image</button>
       <button onClick={onExportVideo}>Export test video</button>
+      <button onClick={onToggleModelLibrary}>Open model picker</button>
     </>
   ),
 }))
@@ -96,6 +103,7 @@ jest.doMock('./agent/runtime/exportRuntime', () => ({
   createSceneExportController: () => ({
     captureStill,
     startVideo,
+    cancel: () => {},
     notifySceneReady: () => {},
     dispose: () => {},
   }),
@@ -189,6 +197,7 @@ jest.doMock('./poseMode/poseSession', () => ({
   getPoseSession: () => null,
   isModelDoubleClick: () => false,
   poseHitTest: () => false,
+  requestPoseCancel: noop,
   requestPoseExit: noop,
   usePoseSessionKey: () => null,
 }))
@@ -249,6 +258,40 @@ test('project 走 prop,不再 getProject(Space);onFlows 经 HostFlowsWiring 交�
   })
   el.remove()
   expect(getHostFlowsHandle()).toBeNull()
+})
+
+test('host model picker callbacks obey takeover even when retained by the host', async () => {
+  let importModel: ModelPickerProps['onImport'] | undefined
+  registerModelPicker(function TestPicker({onImport}) {
+    importModel = onImport
+    return null
+  })
+  const projectId = fakeSheet.address.projectId as ProjectId
+  const {root, el} = await renderScene({project: fakeProject as never})
+  try {
+    const button = [...el.querySelectorAll('button')].find(
+      (element) => element.textContent === 'Open model picker',
+    )!
+    await act(async () => button.click())
+    expect(importModel).toEqual(expect.any(Function))
+    act(() => setProjectReadOnly(projectId, true))
+    const file = new File(['content'], 'external.fbx')
+    await expect(importModel!(file)).rejects.toMatchObject({
+      code: 'INVALID_STATE',
+    })
+    await expect(getHostFlowsHandle()!.importModel(file)).rejects.toMatchObject(
+      {
+        code: 'INVALID_STATE',
+      },
+    )
+  } finally {
+    await act(async () => {
+      root.unmount()
+      setProjectReadOnly(projectId, false)
+    })
+    unregisterModelPicker()
+    el.remove()
+  }
 })
 
 // ── 2. i18n 嵌套判定(SceneI18nRoot)────────────────────────────

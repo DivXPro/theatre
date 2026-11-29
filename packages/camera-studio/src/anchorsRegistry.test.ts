@@ -1,10 +1,5 @@
 // packages/camera-studio/src/anchorsRegistry.test.ts
-import {
-  parseAnchorKeys,
-  nextAnchorKey,
-  stashAnchorSeed,
-  consumeAnchorSeed,
-} from './anchorsRegistry'
+import {parseAnchorKeys, nextAnchorKey} from './anchorsRegistry'
 
 describe('parseAnchorKeys', () => {
   test('合法清单;坏 JSON/非数组/非字符串项回退', () => {
@@ -23,15 +18,5 @@ describe('nextAnchorKey', () => {
     expect(nextAnchorKey([])).toBe('Anchor 1')
     expect(nextAnchorKey(['Anchor 1', 'Anchor 2'])).toBe('Anchor 3')
     expect(nextAnchorKey(['Anchor 1', 'Anchor 3'])).toBe('Anchor 2')
-  })
-})
-
-describe('anchor seed', () => {
-  test('存取一次即清;未存的 key 返回 undefined', () => {
-    stashAnchorSeed('Anchor 1', {position: {x: 1, y: 2, z: 3}})
-    expect(consumeAnchorSeed('Anchor 1')).toEqual({
-      position: {x: 1, y: 2, z: 3},
-    })
-    expect(consumeAnchorSeed('Anchor 1')).toBeUndefined()
   })
 })

@@ -7,6 +7,7 @@ import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import {encodePathToProp} from '@dreamerbird/utils/pathToProp'
 import {useT} from '@dreamerbird/studio/i18n'
 import {focusedProperty, togglePropertyKeyframe} from './propertyKeyframes'
+import {useProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 
 export const KeyframeDiamond = () => (
   <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
@@ -134,6 +135,7 @@ function PropertyKeyframeButton({
 }) {
   const t = useT()
   const sequence = object.sheet.getSequence()
+  const readOnly = useProjectReadOnly(object.address.projectId)
   const {animated, current} = usePrism(() => {
     const position = val(sequence.positionPrism)
     const snapped = sequence.closestGridPosition(position)
@@ -153,7 +155,9 @@ function PropertyKeyframeButton({
       aria-label={`${label} · ${action}`}
       title={action}
       data-keyframe-state={current ? 'current' : animated ? 'animated' : 'none'}
+      disabled={readOnly}
       onClick={() => {
+        if (readOnly) return
         focusedProperty.set({
           object,
           key: encodePathToProp(getPointerParts(pointer).path),

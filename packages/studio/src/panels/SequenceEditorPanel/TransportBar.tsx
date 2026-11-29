@@ -10,6 +10,12 @@ import DoubleChevronRight from '@dreamerbird/studio/uiComponents/icons/DoubleChe
 import Play from '@dreamerbird/studio/uiComponents/icons/Play'
 import Pause from '@dreamerbird/studio/uiComponents/icons/Pause'
 import {useT} from '@dreamerbird/studio/i18n'
+import {
+  getProjectUserEditing,
+  useProjectReadOnly,
+  useProjectUserEditingCancel,
+} from '@dreamerbird/studio/projectUserEditing'
+import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
 
 /** 工具条行高:比原 18px 标题栏高一点,容得下按钮;配色/字号沿用 TitleBar */
 export const transportBarHeight = 36
@@ -119,8 +125,19 @@ const TransportBar: React.FC<{
   onToggle: () => void
 }> = ({sheet, collapsed, onToggle}) => {
   const t = useT()
-  const [editingLength, setEditingLength] = useState(false)
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState<string | null>(null)
+  const [lengthEdit, renderedEdit] = useRefAndState<
+    {sheet: Sheet; canEdit: () => boolean} | undefined
+  >(undefined)
+  const projectId = sheet?.address.projectId
+  const editing =
+    projectId === undefined ? undefined : getProjectUserEditing(projectId)
+  const readOnly = useProjectReadOnly(projectId)
+  const cancelLengthEdit = () => {
+    lengthEdit.current = undefined
+    setDraft(null)
+  }
+  useProjectUserEditingCancel(projectId, () => setDraft(null))
 
   const {playing, positionText, lengthText, lengthSec, hasSeq, fps} =
     usePrism(() => {
@@ -167,8 +184,16 @@ const TransportBar: React.FC<{
 
   /** 提交时长编辑;非法/无变化直接还原,不产生事务 */
   const commitLength = () => {
-    setEditingLength(false)
-    if (!sheet) return
+    if (!renderedEdit || renderedEdit !== lengthEdit.current) return
+    cancelLengthEdit()
+    if (
+      !sheet ||
+      renderedEdit.sheet !== sheet ||
+      !renderedEdit.canEdit() ||
+      draft === null
+    ) {
+      return
+    }
     const parsed = parseFloat(draft.trim().replace(/s$/i, ''))
     if (!Number.isFinite(parsed) || parsed <= 0) return
     const length = Math.round(parsed * 100) / 100
@@ -224,25 +249,43 @@ const TransportBar: React.FC<{
       <TimeReadout>
         {positionText}
         {' / '}
-        {editingLength ? (
+        {renderedEdit && renderedEdit.sheet === sheet ? (
           <LengthInput
             autoFocus
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            readOnly={readOnly}
+            value={draft ?? lengthSec.toFixed(2)}
+            onChange={(e) => {
+              if (!editing || lengthEdit.current !== renderedEdit) return
+              if (!renderedEdit.canEdit()) {
+                const canEdit = editing.guard()
+                if (!canEdit()) return
+                lengthEdit.current = {...renderedEdit, canEdit}
+              }
+              setDraft(e.target.value)
+            }}
             onBlur={commitLength}
             onKeyDown={(e) => {
+              if (editing?.readOnly) return
               if (e.key === 'Enter') commitLength()
-              else if (e.key === 'Escape') setEditingLength(false)
+              else if (
+                e.key === 'Escape' &&
+                lengthEdit.current === renderedEdit
+              ) {
+                cancelLengthEdit()
+              }
             }}
             onFocus={(e) => e.target.select()}
           />
         ) : (
           <LengthValue
             title={t('workspace.editPlaybackDuration')}
+            aria-disabled={readOnly}
             onClick={() => {
-              if (!hasSeq) return
+              if (!sheet || !editing) return
+              const canEdit = editing.guard()
+              if (!canEdit()) return
+              lengthEdit.current = {sheet, canEdit}
               setDraft(lengthSec.toFixed(2))
-              setEditingLength(true)
             }}
           >
             {lengthText}

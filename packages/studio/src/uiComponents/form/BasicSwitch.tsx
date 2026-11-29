@@ -57,11 +57,13 @@ function BasicSwitch<TLiteralOptions extends string>({
   onChange,
   options,
   autoFocus,
+  disabled,
 }: {
   value: TLiteralOptions
   onChange: (val: TLiteralOptions) => void
   options: Record<TLiteralOptions, string>
   autoFocus?: boolean
+  disabled?: boolean
 }) {
   const _onChange = useCallback(
     (el: React.ChangeEvent<HTMLInputElement>) => {
@@ -81,6 +83,7 @@ function BasicSwitch<TLiteralOptions extends string>({
             onChange={_onChange}
             name="switchbox"
             autoFocus={autoFocus}
+            disabled={disabled}
           />
         </Label>
       ))}

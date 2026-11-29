@@ -1,5 +1,10 @@
 import {useT} from '@dreamerbird/studio/i18n'
-import React, {useState} from 'react'
+import React, {useCallback, useRef, useState} from 'react'
+import {
+  useCancelUserEdit,
+  useProjectReadOnly,
+  useProjectUserEditing,
+} from '../projectUserEditing'
 import {AnimationStripOverlapError, stripEndMs} from './model'
 import type {AnimationStrip} from './model'
 import {commitAnimationStripTiming, moveAnimationStripToTrack} from './storage'
@@ -60,6 +65,8 @@ export function AnimationStripProperties({
   onEditAction?: (strip: AnimationStrip) => void
 }) {
   const t = useT()
+  const editing = useProjectUserEditing(object.address?.projectId)
+  const readOnly = useProjectReadOnly(editing)
   const original = {
     start: seconds(strip.startMs),
     end: seconds(stripEndMs(strip)),
@@ -69,6 +76,20 @@ export function AnimationStripProperties({
   }
   const [draft, setDraft] = useState(original)
   const [error, setError] = useState('')
+  const originalRef = useRef(original)
+  originalRef.current = original
+  const draftGuard = useRef<(() => boolean) | null>(null)
+  const discardDraft = useCallback(() => {
+    draftGuard.current = null
+    setDraft(originalRef.current)
+    setError('')
+  }, [])
+  useCancelUserEdit(editing, discardDraft)
+  const updateDraft: typeof setDraft = (update) => {
+    if (editing.readOnly) return
+    draftGuard.current ??= editing.guard()
+    setDraft(update)
+  }
   const startMs =
     draft.start === original.start ? strip.startMs : milliseconds(draft.start)
   const sourceInMs =
@@ -90,6 +111,7 @@ export function AnimationStripProperties({
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
+        if (!draftGuard.current?.()) return
         try {
           commitAnimationStripTiming(
             object,
@@ -128,7 +150,7 @@ export function AnimationStripProperties({
           {hint}
         </div>
       )}
-      <fieldset>
+      <fieldset disabled={readOnly}>
         <legend>{t('pg.strips.clipSection')}</legend>
         {clipFields.map(([field, label]) => (
           <Field
@@ -136,12 +158,12 @@ export function AnimationStripProperties({
             field={field}
             label={t(label)}
             draft={draft}
-            setDraft={setDraft}
+            setDraft={updateDraft}
             setError={setError}
           />
         ))}
       </fieldset>
-      <fieldset>
+      <fieldset disabled={readOnly}>
         <legend>{t('pg.strips.actionSection')}</legend>
         {actionFields.map(([field, label]) => (
           <Field
@@ -149,7 +171,7 @@ export function AnimationStripProperties({
             field={field}
             label={t(label)}
             draft={draft}
-            setDraft={setDraft}
+            setDraft={updateDraft}
             setError={setError}
           />
         ))}
@@ -160,8 +182,9 @@ export function AnimationStripProperties({
           <select
             name="track"
             value={trackId}
-            disabled={dirty}
+            disabled={readOnly || dirty}
             onChange={(event) => {
+              if (editing.readOnly) return
               try {
                 moveAnimationStripToTrack(
                   object,
@@ -189,13 +212,15 @@ export function AnimationStripProperties({
         {onEditAction && (
           <button
             type="button"
-            disabled={dirty}
-            onClick={() => onEditAction(strip)}
+            disabled={readOnly || dirty}
+            onClick={() => {
+              if (!editing.readOnly) onEditAction(strip)
+            }}
           >
             {t('pg.strips.editAction')}
           </button>
         )}
-        <button type="submit" disabled={!dirty}>
+        <button type="submit" disabled={readOnly || !dirty}>
           {t('pg.strips.apply')}
         </button>
       </footer>

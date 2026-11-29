@@ -25,6 +25,7 @@ import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
 import {useUIOptionGrid, Outcome} from './useUIOptionGrid'
 import type {KeyframeConnectionWithAddress} from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/selections'
 import type {BasicKeyframe} from '@dreamerbird/core/types/public'
+import {useProjectUserEditingCancel} from '@dreamerbird/studio/projectUserEditing'
 
 const PRESET_COLUMNS = 3
 const PRESET_SIZE = 53
@@ -124,6 +125,7 @@ type ICurveEditorPopoverProps = {
    * Called when user hits enter/escape
    */
   onRequestClose: (reason: string) => void
+  canEdit: () => boolean
 
   curveConnection: KeyframeConnectionWithAddress
   additionalConnections: Array<KeyframeConnectionWithAddress>
@@ -142,13 +144,17 @@ const CurveEditorPopover: React.FC<ICurveEditorPopoverProps> = (props) => {
    * popover closes.
    */
   const tempTransaction = useRef<CommitOrDiscardOrRecapture | null>(null)
+  useProjectUserEditingCancel(props.curveConnection.projectId, () => {
+    discardTempValue(tempTransaction)
+  })
   useEffect(() => {
     const unlock = getLock(allConnections)
     // Clean-up function, called when this React component unmounts.
     // When it unmounts, we want to commit edits that are outstanding
     return () => {
       unlock()
-      tempTransaction.current?.commit()
+      if (props.canEdit()) tempTransaction.current?.commit()
+      else discardTempValue(tempTransaction)
     }
   }, [tempTransaction])
 
@@ -174,7 +180,7 @@ const CurveEditorPopover: React.FC<ICurveEditorPopoverProps> = (props) => {
   )
 
   const onInputChange = (e?: React.ChangeEvent<HTMLInputElement>) => {
-    if (e === undefined) return
+    if (e === undefined || !props.canEdit()) return
     setTextInputMode(TextInputMode.user)
     setInputValue(e.target.value)
 
@@ -219,6 +225,7 @@ const CurveEditorPopover: React.FC<ICurveEditorPopoverProps> = (props) => {
   // curve in Theate's data.
   useEffect(() => {
     if (
+      props.canEdit() &&
       textInputMode !== TextInputMode.init &&
       textInputMode !== TextInputMode.multipleValues
     )
@@ -237,6 +244,7 @@ const CurveEditorPopover: React.FC<ICurveEditorPopoverProps> = (props) => {
 
   //////  Curve editing reactivity //////
   const onCurveChange = (newHandles: CubicBezierHandles) => {
+    if (!props.canEdit()) return
     setTextInputMode(TextInputMode.auto)
     const value = cssCubicBezierArgsFromHandles(newHandles)
     setInputValue(value)
@@ -289,6 +297,7 @@ const CurveEditorPopover: React.FC<ICurveEditorPopoverProps> = (props) => {
   }
   const onEasingOptionMouseOut = () => setPreview(null)
   const onSelectEasingOption = (item: {label: string; value: string}) => {
+    if (!props.canEdit()) return Outcome.Handled
     setTempValue(tempTransaction, allConnections, item.value)
     props.onRequestClose('selected easing option')
 
@@ -360,6 +369,7 @@ const CurveEditorPopover: React.FC<ICurveEditorPopoverProps> = (props) => {
   // easing data to match the highlighted preset
   useLayoutEffect(() => {
     if (
+      props.canEdit() &&
       grid.currentSelection !== null &&
       document.activeElement !== inputRef.current // prevents taking focus away from input
     ) {

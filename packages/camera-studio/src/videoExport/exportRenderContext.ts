@@ -10,6 +10,7 @@ import type {PerspectiveCamera, Scene, WebGLRenderer} from 'three'
 export type FrameloopMode = 'always' | 'demand' | 'never'
 
 export type ExportRenderContext = {
+  readonly isolated?: boolean
   readonly renderer: WebGLRenderer
   readonly scene: Scene
   getCamera(cameraKey: string): PerspectiveCamera | null
@@ -21,17 +22,28 @@ export type ExportRenderContext = {
   invalidate(): void
 }
 
-let current: ExportRenderContext | undefined
+let current:
+  | {context: ExportRenderContext; lifetime: AbortController}
+  | undefined
 
 export function registerExportRenderContext(
   next: ExportRenderContext,
 ): () => void {
-  current = next
+  const previous = current
+  const registration = {context: next, lifetime: new AbortController()}
+  current = registration
+  previous?.lifetime.abort()
   return () => {
-    if (current === next) current = undefined
+    if (current === registration) current = undefined
+    registration.lifetime.abort()
   }
 }
 
 export function getExportRenderContext(): ExportRenderContext | undefined {
-  return current
+  return current?.context
+}
+
+export function getIsolatedExportRenderContext() {
+  if (current?.context.isolated !== true) return undefined
+  return {context: current.context, signal: current.lifetime.signal}
 }

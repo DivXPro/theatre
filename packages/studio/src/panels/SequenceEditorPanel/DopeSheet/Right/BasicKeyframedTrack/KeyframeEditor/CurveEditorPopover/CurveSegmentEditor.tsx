@@ -338,5 +338,5 @@ function useKeyframeDrag(
     [svgNode, props.onCurveChange, props.onCancelCurveChange],
   )
 
-  useDrag(node, handlers)
+  useDrag(node, {...handlers, projectId: props.curveConnection.projectId})
 }

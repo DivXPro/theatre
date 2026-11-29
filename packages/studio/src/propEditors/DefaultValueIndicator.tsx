@@ -7,6 +7,10 @@ import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {PropTypeConfig} from '@dreamerbird/core/types/public'
 import {nextPrevCursorsTheme} from './NextPrevKeyframeCursors'
 import {__private} from '@dreamerbird/core'
+import {
+  isProjectReadOnly,
+  useProjectReadOnly,
+} from '@dreamerbird/studio/projectUserEditing'
 const {isPropConfigComposite, iteratePropType} = __private.propTypeUtils
 
 const theme = {
@@ -67,7 +71,9 @@ const DefaultOrStaticValueIndicator: React.FC<{
   propConfig: PropTypeConfig
 }> = (props) => {
   const {hasStaticOverride, obj, propConfig, pathToProp} = props
+  const readOnly = useProjectReadOnly(obj.address.projectId)
   const sequenceCb = () => {
+    if (isProjectReadOnly(obj.address.projectId)) return
     getStudio()!.transaction(({stateEditors}) => {
       for (const {path, conf} of iteratePropType(propConfig, pathToProp)) {
         if (isPropConfigComposite(conf)) continue
@@ -82,6 +88,7 @@ const DefaultOrStaticValueIndicator: React.FC<{
   return (
     <Container
       $hasStaticOverride={hasStaticOverride}
+      aria-disabled={readOnly}
       onClick={sequenceCb}
       title="Sequence this prop"
     >

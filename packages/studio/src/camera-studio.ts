@@ -10,14 +10,21 @@ import type {ITransactionPrivateApi} from './StudioStore/StudioStore'
 import StudioDetailPanelButton from './uiComponents/DetailPanelButton'
 import StudioToolbarIconButton from './uiComponents/toolbar/ToolbarIconButton'
 import StudioToolbarSwitchSelectContainer from './uiComponents/toolbar/ToolbarSwitchSelectContainer'
+export {
+  getProjectUserEditing,
+  type ProjectUserEditing,
+} from './projectUserEditing'
 
 type CameraStudioInternals = {
   readonly initialized: Promise<void>
   readonly _store: {
     hasTemporaryChanges(): boolean
+    getCommittedProjectState(projectId: ProjectId): OnDiskState | undefined
+    applyCommittedProjectState(projectId: ProjectId, state: OnDiskState): void
     subscribeToProjectState(
       projectId: ProjectId,
       listener: (state: OnDiskState) => void,
+      options?: {includeExternalChanges?: boolean},
     ): () => void
   }
   readonly ephemeralAtom: Pick<

@@ -259,11 +259,12 @@ function useOurDrags(node: SVGCircleElement | null, props: IProps): void {
     }
   }, [])
 
-  useDrag(node, handlers)
+  useDrag(node, {...handlers, projectId: props.sheetObject.address.projectId})
 }
 
 function useOurContextMenu(node: SVGCircleElement | null, props: IProps) {
   return useContextMenu(node, {
+    projectId: props.sheetObject.address.projectId,
     items: () => {
       return [
         {

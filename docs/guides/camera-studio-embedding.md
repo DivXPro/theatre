@@ -13,7 +13,7 @@
 ### npm 工程
 
 ```bash
-pnpm add @dreamerbird/camera-studio@1.4.3 @dreamerbird/core@1.4.3 @dreamerbird/studio@1.4.3 @dreamerbird/r3f@1.4.3
+pnpm add @dreamerbird/camera-studio@1.5.0 @dreamerbird/core@1.5.0 @dreamerbird/studio@1.5.0 @dreamerbird/r3f@1.5.0
 ```
 
 Theatre 的四个包使用同一个发行版本。Vite 可以直接解析发行包的入口和演示模型。
@@ -87,7 +87,7 @@ export function CameraPage() {
 ```
 
 `useCameraStudio(config)` 返回
-`{ready, error, sceneProps, api, closeScene, flushState, hasTemporaryChanges}`;`sceneProps`
+`{ready, error, sceneProps, api, closeScene, flushState, hasTemporaryChanges, setReadOnly, getCommittedSceneState, applySceneState}`;`sceneProps`
 对宿主 **不透明**(当前 = `{project, onFlows, onError}` 的转发),不要解构它。`api`
 是 Agent JS 命令面门面的模块级单例(首帧即稳定),页内自动化/Agent 场景见§9
 与[专项指南](./camera-studio-agent-js-api.md)。`hasTemporaryChanges()` 可用于判
@@ -106,6 +106,7 @@ export function CameraPage() {
 | `assets.baseUrl`        | `string`                                                 | 包内 `assets/`  | 内置目录文件根(见 §4)                                                                               |
 | `assets.projectStorage` | `{getAssetUrl, createAsset}`                             | 不传            | 项目文件的 URL 和上传接口。传 `IProject` 时由创建方通过 `assets.storage` 配置                       |
 | `sync`                  | `{serverUrl?: string} \| false`                          | `false`         | 协作端点(见 §6)                                                                                     |
+| `scene.captureOnly`     | `boolean`                                                | `false`         | 独立的 Agent 取帧实例，挂载在专用页面或 WebView 中                                                   |
 | `ui.portalContainer`    | `HTMLElement`                                            | `document.body` | 模块停靠框的 portal 挂载点                                                                          |
 | `ui.zIndexBase`         | `number`                                                 | `1000`          | 模块停靠框 z-index 基准(见 §7 层级地图)                                                             |
 | `ui.theme`             | `CameraStudioTheme`                                      | 当前内置主题    | 初始化时覆盖 UI 主题变量，未传的字段沿用内置样式                                                    |
@@ -552,6 +553,61 @@ const {ready, error, sceneProps} = useCameraStudio({
   `assets.projectStorage` 接管场景直接引用的文件。上传接口应在远端文件可读取后返
   回资产 ID。接管场景状态且省略 `storage` 时，资产库只提供内置目录。独立使用时默
   认资产库使用 IndexedDB。
+
+### Agent 接管与后台取帧
+
+用 `await editor.setReadOnly(true)` 开始接管。Studio 立即锁定用户编辑并丢弃进行中的
+用户预览，随后收尾已确认的模型放置和宿主保存。用户可继续查看属性、选择对象、操作播放头
+和切换观察机位。Agent 的场景命令继续使用现有事务。接管结束时调用
+`await editor.setReadOnly(false)`。独立使用 Studio 的宿主可调用
+`studio.ui.setProjectReadOnly(projectId, readOnly)` 和 `studio.ui.isProjectReadOnly(projectId)`。
+由于 Studio 共用一个撤销栈，只读期间会暂停全局用户撤销和重做快捷键。
+
+`CameraFlows.importModel` 与注册模型选择器收到的 `onImport` 都会在写入资产库前复核
+只读状态。宿主自行渲染的编辑按钮和拖放区应跟随接管状态，并取消尚未交给场景的手势。
+使用 `importModelFiles(files, library, deps, beforeWrite)` 批量导入时，可通过可选的
+`beforeWrite` 在解析完成后复核权限，抛出异常即可取消入库。
+
+Agent 与用户共享同一实例时，已提交的变更沿现有订阅刷新。使用独立的 Agent 实例时，
+宿主可通过写入方的 `state.onStateChange`（流式更新可设 `throttleMs: 0`）发送已提交
+的快照，再在查看方调用 `editor.applySceneState(snapshot)`。该调用会更新当前项目并保留
+用户视角、仍有效的选中项及播放头。应用外部快照时跳过 `onStateChange` 和撤销记录。
+请先等待已确认的本地保存完成。宿主负责快照顺序与冲突处理，各实例的 Agent `revision`
+各自计数。
+
+在独立页面或 WebView 用 `scene: {captureOnly: true}` 挂载后台 `CameraScene`。为画布保留
+非零尺寸，并让它能访问项目所引用的相同资源。下面的代码在已挂载的后台实例内运行，
+`snapshot` 可由查看方的 `getCommittedSceneState()` 提供。
+
+交互式 `api.exports.captureStill` 和 `api.exports.startVideo` 共用当前视口和播放头，
+在只读查看端和后台取帧实例会返回 `FORBIDDEN`。接管期间，Agent 使用 `captureFrame`。
+
+```ts
+await renderer.api.ready
+renderer.applySceneState(snapshot)
+const {api} = renderer
+const camera = await api.exports.createCaptureTask({
+  camera: {position: {x: 3, y: 2, z: 5}, target: {x: 0, y: 1, z: 0}},
+})
+try {
+  const {jobId} = await api.exports.captureFrame({camera, timeMs: 500})
+  let job = await api.jobs.get({jobId})
+  while (job.state === 'pending' || job.state === 'running') {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    job = await api.jobs.get({jobId})
+  }
+  if (job.state !== 'succeeded') throw new Error(job.error?.message ?? job.state)
+  // job.result 包含 PNG 成品与 blob。
+} finally {
+  await api.exports.releaseCaptureTask(camera)
+}
+```
+
+使用正式机位时，将 `camera` 设为 `{key: 'Shot Camera'}`，并等该机位在
+`api.scene.getSnapshot()` 中标为 `mounted`。`api.ready` 等待后台画布和首屏就绪。
+后续快照引入的模型仍会异步加载，宿主需要协调资源就绪及应用快照与取帧的顺序。
+每个 JavaScript 环境只挂载一个 Camera Studio。`mountCameraStudioDesktop` 返回的句柄
+也提供异步的 `setReadOnly`、`getCommittedSceneState` 和 `applySceneState`。
 
 ### HTTP 快照与增量协议
 

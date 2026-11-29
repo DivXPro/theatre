@@ -128,7 +128,7 @@ export function SingleRowPropEditor<T>({
       title,
       items: editingTools.contextMenuItems,
     }
-  })
+  }, obj.address.projectId)
 
   return (
     <Container $isHighlighted={isHighlighted}>

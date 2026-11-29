@@ -21,8 +21,7 @@ export const ObjectItem: React.FC<{
 
   const selection = useVal(outlineSelection)
 
-  const {targetRef, displayName, editingMode, submitEditing, cancelEditing} =
-    useOutlineObjectMenu(sheetObject)
+  const {targetRef, displayName, rename} = useOutlineObjectMenu(sheetObject)
 
   return (
     <BaseItem
@@ -33,11 +32,7 @@ export const ObjectItem: React.FC<{
       selectionStatus={
         selection.includes(sheetObject) ? 'selected' : 'not-selected'
       }
-      rename={{
-        editing: editingMode !== null,
-        onSubmit: submitEditing,
-        onCancel: cancelEditing,
-      }}
+      rename={rename}
     />
   )
 }

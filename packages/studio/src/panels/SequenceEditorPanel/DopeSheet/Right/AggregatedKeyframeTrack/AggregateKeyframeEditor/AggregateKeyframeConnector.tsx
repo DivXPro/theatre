@@ -22,6 +22,7 @@ import useContextMenu from '@dreamerbird/studio/uiComponents/simpleContextMenu/u
 import {commonRootOfPathsToProps} from '@dreamerbird/utils/pathToProp'
 import type {KeyframeWithPathToPropFromCommonRoot} from '@dreamerbird/core/types/private'
 import {__private} from '@dreamerbird/core'
+import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 
 const {keyframeUtils} = __private
 
@@ -31,7 +32,10 @@ const EasingPopoverWrapper = styled(BasicPopover)`
   --popover-inner-stroke: rgba(26, 28, 30, 0.97);
 `
 export const AggregateCurveEditorPopover: React.FC<
-  IAggregateKeyframeEditorProps & {closePopover: (reason: string) => void}
+  IAggregateKeyframeEditorProps & {
+    closePopover: (reason: string) => void
+    canEdit: () => boolean
+  }
 > = React.forwardRef((props, ref) => {
   const {allConnections} = useAggregateKeyframeEditorUtils(props)
 
@@ -45,6 +49,7 @@ export const AggregateCurveEditorPopover: React.FC<
         curveConnection={allConnections[0]}
         additionalConnections={allConnections}
         onRequestClose={props.closePopover}
+        canEdit={props.canEdit}
       />
     </EasingPopoverWrapper>
   )
@@ -55,6 +60,7 @@ export const AggregateKeyframeConnector: React.FC<
 > = (props) => {
   const [nodeRef, node] = useRefAndState<HTMLDivElement | null>(null)
   const {editorProps} = props
+  const projectId = val(editorProps.layoutP.sheet.address.projectId)
 
   const [contextMenu] = useConnectorContextMenu(props, node)
   const [isDragging] = useDragKeyframe(node, props.editorProps)
@@ -75,14 +81,16 @@ export const AggregateKeyframeConnector: React.FC<
         },
       }
     },
-    () => {
+    (canEdit) => {
       return (
         <AggregateCurveEditorPopover
           {...editorProps}
           closePopover={closePopover}
+          canEdit={canEdit}
         />
       )
     },
+    projectId,
   )
 
   const {connected, isAggregateEditingInCurvePopover} = props.utils
@@ -117,11 +125,16 @@ function useDragKeyframe(
 ) {
   const propsRef = useRef(editorProps)
   propsRef.current = editorProps
+  const projectId =
+    editorProps.viewModel.type === 'sheet'
+      ? editorProps.viewModel.sheet.address.projectId
+      : editorProps.viewModel.sheetObject.address.projectId
 
   const gestureHandlers = useMemo<DragOpts>(() => {
     return {
       debugName: 'useDragKeyframe',
       lockCSSCursorTo: 'ew-resize',
+      projectId,
       onDragStart(event) {
         const props = propsRef.current
         let tempTransaction: CommitOrDiscardOrRecapture | undefined
@@ -133,6 +146,7 @@ function useDragKeyframe(
           viewModel.type === 'sheet'
             ? viewModel.sheet.address
             : viewModel.sheetObject.address
+        if (isProjectReadOnly(address.projectId)) return false
 
         if (
           selection &&
@@ -201,7 +215,7 @@ function useDragKeyframe(
         }
       },
     }
-  }, [])
+  }, [projectId])
 
   return useDrag(node, gestureHandlers)
 }
@@ -212,6 +226,7 @@ function useConnectorContextMenu(
 ) {
   return useContextMenu(node, {
     displayName: 'Aggregate Tween',
+    projectId: val(props.editorProps.layoutP.sheet.address.projectId),
     items: () => {
       // see AGGREGATE_COPY_PASTE.md for explanation of this
       // code that makes some keyframes with paths for copying
@@ -271,6 +286,7 @@ function useConnectorContextMenu(
           type: 'normal',
           label: 'Delete',
           callback: () => {
+            if (isProjectReadOnly(address.projectId)) return
             if (props.editorProps.selection) {
               props.editorProps.selection.delete()
             } else {

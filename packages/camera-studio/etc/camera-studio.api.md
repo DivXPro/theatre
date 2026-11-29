@@ -9,6 +9,7 @@ import type { Group } from 'three';
 import type { IProject } from '@dreamerbird/core';
 import type { IProjectConfig } from '@dreamerbird/core';
 import type { Object3D } from 'three';
+import type { OnDiskState } from '@dreamerbird/core';
 import { default as React_2 } from 'react';
 import type { ReactNode } from 'react';
 import type { StudioPanelVisibility } from '@dreamerbird/core';
@@ -237,8 +238,12 @@ export type AssetsApi = {
 export interface BootCtx {
     api: CameraStudioApi;
     // (undocumented)
+    applySceneState: (content: unknown) => void;
+    // (undocumented)
     config: CameraStudioConfig;
     flushState: () => Promise<void>;
+    // (undocumented)
+    getCommittedSceneState: () => OnDiskState;
     hasTemporaryChanges: () => boolean;
     // Warning: (ae-forgotten-export) The symbol "Library" needs to be exported by the entry point index.d.ts
     //
@@ -246,7 +251,11 @@ export interface BootCtx {
     library: Library;
     notifyStateChange: (content: unknown) => void;
     // (undocumented)
+    releaseReadOnly: () => void;
+    // (undocumented)
     sceneProps: CameraSceneProps;
+    // (undocumented)
+    setReadOnly: (readOnly: boolean) => Promise<void>;
     // (undocumented)
     unregisterEditors: () => void;
 }
@@ -323,7 +332,7 @@ export type CamerasApi = {
 };
 
 // @public
-export function CameraScene({ project, onFlows, onError, includeDemoModel, demoDracoDecoderPath, viewportRendering, headerActions, onCloseScene, onSaveExport, }: CameraSceneProps): React_2.JSX.Element;
+export function CameraScene({ project, onFlows, onError, includeDemoModel, demoDracoDecoderPath, viewportRendering, captureOnly, headerActions, onCloseScene, onSaveExport, }: CameraSceneProps): React_2.JSX.Element;
 
 // @public
 export type CameraSceneProps = {
@@ -333,6 +342,7 @@ export type CameraSceneProps = {
     includeDemoModel?: boolean;
     demoDracoDecoderPath?: string;
     viewportRendering?: ViewportRenderingConfig;
+    captureOnly?: boolean;
     onSaveExport?: CameraStudioSaveExport;
     onCloseScene?: () => void;
     headerActions?: ReactNode;
@@ -406,6 +416,7 @@ export interface CameraStudioConfig {
     scene?: {
         includeDemoModel?: boolean;
         viewportRendering?: ViewportRenderingConfig;
+        captureOnly?: boolean;
     };
     state?: {
         initialState?: unknown;
@@ -435,6 +446,9 @@ export type CameraStudioDesktop = {
     readonly api: CameraStudioApi | undefined;
     openScene(scene: CameraStudioDesktopScene): Promise<void>;
     closeScene(): Promise<void>;
+    setReadOnly(readOnly: boolean): Promise<void>;
+    getCommittedSceneState(): Promise<ReturnType<CameraStudioHandle['getCommittedSceneState']>>;
+    applySceneState(content: unknown): Promise<void>;
     setLocale(locale: string): void;
     saveExport(output: CameraStudioExport): Promise<void>;
     dispose(): Promise<void>;
@@ -494,16 +508,19 @@ export type CameraStudioExport = ({
 // @public (undocumented)
 export interface CameraStudioHandle {
     api: CameraStudioApi;
+    applySceneState(content: unknown): void;
     closeScene(): Promise<void>;
     // (undocumented)
     error: Error | undefined;
     // (undocumented)
     flushState(): Promise<void>;
+    getCommittedSceneState(): OnDiskState;
     hasTemporaryChanges(): boolean;
     // (undocumented)
     ready: boolean;
     // (undocumented)
     sceneProps: CameraSceneProps;
+    setReadOnly(readOnly: boolean): Promise<void>;
 }
 
 // @public (undocumented)
@@ -545,6 +562,21 @@ export interface CameraStudioTheme {
 
 // @public
 export const captureBindPose: typeof capturePose;
+
+// @public (undocumented)
+export type CaptureCameraReference = {
+    key: string;
+    taskId?: never;
+} | {
+    taskId: string;
+    key?: never;
+};
+
+// @public (undocumented)
+export type CaptureFrameArgs = Omit<ExportRenderArgs, 'cameraId'> & {
+    camera: CaptureCameraReference;
+    timeMs: number;
+};
 
 // @public
 export function capturePose(root: Object3D): PoseEntry['bones'];
@@ -619,6 +651,11 @@ export type CommandDescription = {
 export type CompletionPhase = 'committed' | 'mounted' | 'loaded';
 
 // @public (undocumented)
+export type CreateCaptureTaskArgs = {
+    camera: RuntimeCaptureCameraOptions;
+};
+
+// @public (undocumented)
 export function disposeCameraStudio(ctx?: BootCtx): Promise<void>;
 
 // @public (undocumented)
@@ -648,6 +685,15 @@ export type ExportRenderMode = 'styled' | 'clay';
 
 // @public
 export type ExportsApi = {
+    captureFrame(args: CaptureFrameArgs): Promise<{
+        jobId: string;
+    }>;
+    createCaptureTask(args: CreateCaptureTaskArgs): Promise<{
+        taskId: string;
+    }>;
+    releaseCaptureTask(args: ReleaseCaptureTaskArgs): Promise<{
+        released: true;
+    }>;
     captureStill(args?: StillExportArgs): Promise<{
         jobId: string;
     }>;
@@ -740,7 +786,7 @@ export type IkTarget = {
 // Warning: (ae-forgotten-export) The symbol "ImportDeps" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export function importModelFiles(files: File[], library?: Library, deps?: ImportDeps): Promise<ModelEntry[]>;
+export function importModelFiles(files: File[], library?: Library, deps?: ImportDeps, beforeWrite?: () => void): Promise<ModelEntry[]>;
 
 // @public
 export class IndexedDBBackend implements WritableLibrarySource {
@@ -816,6 +862,7 @@ export type JsonSchema = {
     properties?: Record<string, JsonSchema>;
     required?: string[];
     items?: JsonSchema;
+    oneOf?: JsonSchema[];
     enum?: readonly (string | number | boolean | null)[];
     additionalProperties?: boolean | JsonSchema;
 };
@@ -1233,6 +1280,11 @@ export type RegistryDescription = {
 };
 
 // @public (undocumented)
+export type ReleaseCaptureTaskArgs = {
+    taskId: string;
+};
+
+// @public (undocumented)
 export function resetCameraStudio(): Promise<void>;
 
 // @public
@@ -1243,6 +1295,15 @@ export type RigAlias = {
 
 // @public
 export type RigId = string;
+
+// @public (undocumented)
+export type RuntimeCaptureCameraOptions = {
+    position: Vec3;
+    target: Vec3;
+    fov?: number;
+    near?: number;
+    far?: number;
+};
 
 // @public (undocumented)
 export type SaveModelArgs = {

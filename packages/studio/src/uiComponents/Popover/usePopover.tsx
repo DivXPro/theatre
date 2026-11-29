@@ -1,11 +1,23 @@
 import {usePointerCapturing} from '@dreamerbird/studio/UIRoot/PointerCapturing'
 import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
-import React, {useCallback, useContext, useEffect, useRef} from 'react'
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react'
 import {createPortal} from 'react-dom'
 import {PortalContext} from 'reakit'
 import type {AbsolutePlacementBoxConstraints} from './PopoverPositioner'
 import PopoverPositioner from './PopoverPositioner'
 import {contextMenuShownContext} from '@dreamerbird/studio/panels/DetailPanel/DetailPanel'
+import {
+  getProjectUserEditing,
+  useProjectUserEditingCancel,
+} from '@dreamerbird/studio/projectUserEditing'
+
+const alwaysOpen = () => true
 
 export type OpenFn = (
   e:
@@ -25,6 +37,7 @@ type State =
         clientY: number
       }
       target: HTMLElement | SVGElement | Element
+      canEdit: () => boolean
       opts: Opts
       onPointerOutside?: {
         threshold: number
@@ -76,7 +89,8 @@ export interface IPopover {
  */
 export default function usePopover(
   opts: Opts | (() => Opts),
-  render: () => React.ReactElement,
+  render: (canEdit: () => boolean) => React.ReactElement,
+  projectId?: string,
 ): IPopover {
   const _debug = (...args: any) => {}
 
@@ -89,13 +103,29 @@ export default function usePopover(
   })
 
   const optsRef = useRef(opts)
+  const projectIdRef = useRef(projectId)
+  projectIdRef.current = projectId
 
   const close = useCallback<CloseFn>((reason: string): void => {
+    if (!stateRef.current.isOpen) return
     _debug(`closing due to "${reason}"`)
     stateRef.current = {isOpen: false}
   }, [])
+  useProjectUserEditingCancel(projectId, () => close('project locked'))
+  useLayoutEffect(() => {
+    const current = stateRef.current
+    if (current.isOpen && !current.canEdit()) close('project changed')
+  }, [projectId])
 
   const open = useCallback<OpenFn>((e, target) => {
+    const projectId = projectIdRef.current
+    const projectGuard =
+      projectId === undefined
+        ? alwaysOpen
+        : getProjectUserEditing(projectId).guard()
+    const canEdit = () => projectId === projectIdRef.current && projectGuard()
+    if (!canEdit()) return
+
     const opts =
       typeof optsRef.current === 'function'
         ? optsRef.current()
@@ -112,6 +142,7 @@ export default function usePopover(
       isOpen: true,
       clickPoint: {clientX: e?.clientX ?? 0, clientY: e?.clientY ?? 0},
       target,
+      canEdit,
       opts,
       onClickOutside: onClickOutside,
       onPointerOutside:
@@ -166,7 +197,7 @@ export default function usePopover(
     createPortal(
       <PopoverAutoCloseLock.Provider value={lock.childPopoverLock}>
         <PopoverPositioner
-          children={render}
+          children={() => render(state.canEdit)}
           target={state.target}
           onClickOutside={state.onClickOutside}
           onPointerOutside={state.onPointerOutside}

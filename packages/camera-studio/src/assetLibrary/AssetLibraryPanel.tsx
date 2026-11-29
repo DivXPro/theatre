@@ -8,6 +8,7 @@
  * 自动接管(同 TopToolbar 的策略)。
  */
 import React, {useCallback, useEffect, useRef, useState} from 'react'
+import type {ProjectId} from '@dreamerbird/core'
 import {DetailPanelButton} from '@dreamerbird/studio/camera-studio'
 import {useT} from '@dreamerbird/studio/i18n'
 import {CanvasContextMenu} from '../contextMenu'
@@ -15,6 +16,12 @@ import {countLibraryEntryUsage} from '../PlacementManager'
 import {PATH_PRESETS} from '../pathPresets'
 import type {PathPreset} from '../pathPresets'
 import {PathPresetThumb} from '../PathPresetThumb'
+import {
+  useCancelUserEdit,
+  useProjectReadOnly,
+  useProjectUserEditing,
+} from '../projectUserEditing'
+import type {ProjectUserEditing} from '../projectUserEditing'
 import {getLibrary, useLibraryEntries, useRigAliases} from './library'
 import {planImport, executeImport, realImportDeps} from './importPipeline'
 import type {ImportPlan} from './importPipeline'
@@ -98,6 +105,7 @@ const CloseIcon = () => (
  * 监听挂 window:拖出卡片后移动/松手照样生效。右键不走这里(另有 onContextMenu)。
  */
 function useCardGesture<T>(
+  editing: ProjectUserEditing,
   onClick: (item: T) => void,
   onDragStart?: (item: T) => void,
 ) {
@@ -111,31 +119,36 @@ function useCardGesture<T>(
   const onDragStartRef = useRef(onDragStart)
   onClickRef.current = onClick
   onDragStartRef.current = onDragStart
+  const onCancel = useCallback(() => {
+    gestureRef.current = null
+  }, [])
+  useCancelUserEdit(editing, onCancel)
 
   useEffect(() => {
     const onMove = (ev: PointerEvent) => {
-      const g = gestureRef.current
-      if (!g || g.dragging) return
-      if (Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > DRAG_THRESHOLD_PX) {
+      const gesture = gestureRef.current
+      if (!gesture || gesture.dragging || editing.readOnly) return
+      if (
+        Math.hypot(ev.clientX - gesture.x, ev.clientY - gesture.y) >
+        DRAG_THRESHOLD_PX
+      ) {
         const start = onDragStartRef.current
         if (!start) return
-        g.dragging = true
-        start(g.item)
+        gesture.dragging = true
+        start(gesture.item)
       }
     }
     const onUp = (ev: PointerEvent) => {
       // 按住左键时再松右键/中键也会触发 pointerup:只认左键松手,
       // 其他键的 up 不清手势也不结算,等左键自己的 up
       if (ev.button !== 0) return
-      const g = gestureRef.current
-      gestureRef.current = null
-      if (g && !g.dragging) onClickRef.current(g.item)
+      const gesture = gestureRef.current
+      onCancel()
+      if (gesture && !gesture.dragging && !editing.readOnly)
+        onClickRef.current(gesture.item)
     }
     // pointercancel/blur:手势被系统打断,清掉 gestureRef,否则陈旧手势
     // 会在下一次任意 pointerup 变成幻影放置
-    const onCancel = () => {
-      gestureRef.current = null
-    }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onCancel)
@@ -146,18 +159,19 @@ function useCardGesture<T>(
       window.removeEventListener('pointercancel', onCancel)
       window.removeEventListener('blur', onCancel)
     }
-  }, [])
+  }, [editing, onCancel])
 
   return useCallback(
     (item: T) => (ev: React.PointerEvent) => {
-      if (ev.button !== 0) return
+      if (ev.button !== 0 || editing.readOnly) return
       gestureRef.current = {item, x: ev.clientX, y: ev.clientY, dragging: false}
     },
-    [],
+    [editing],
   )
 }
 
 export function AssetLibraryPanel({
+  projectId,
   kind,
   onPlaceModel,
   onDragStartModel,
@@ -177,6 +191,7 @@ export function AssetLibraryPanel({
   onWritePoseKeyframe,
   onClearPose,
 }: {
+  projectId?: ProjectId
   kind: AssetKind
   onPlaceModel?: (entry: ModelEntry) => void
   onDragStartModel?: (entry: ModelEntry) => void
@@ -198,12 +213,20 @@ export function AssetLibraryPanel({
   onWritePoseKeyframe?: () => void
   onClearPose?: () => void
 }) {
+  const editing = useProjectUserEditing(projectId)
+  const readOnly = useProjectReadOnly(editing)
+  const canWrite = !readOnly && getLibrary().canWrite
   const models = useLibraryEntries('model') as ModelEntry[]
   const poses = useLibraryEntries('pose') as PoseEntry[]
   const animations = useLibraryEntries('animation') as AnimationEntry[]
   const t = useT()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [plan, setPlan] = useState<ImportPlan | null>(null)
+  const fileSelection = useRef<(() => boolean) | null>(null)
+  const [draft, setDraft] = useState<{
+    plan: ImportPlan
+    canCommit: () => boolean
+  } | null>(null)
+  const plan = draft?.plan
   const [choices, setChoices] = useState<Array<'reuse' | 'keep'>>([])
   const [busy, setBusy] = useState(false)
   const [animationQuery, setAnimationQuery] = useState('')
@@ -217,14 +240,25 @@ export function AssetLibraryPanel({
   const [menu, setMenu] = useState<{x: number; y: number; id: string} | null>(
     null,
   )
+  useCancelUserEdit(
+    editing,
+    useCallback(() => {
+      fileSelection.current = null
+      setDraft(null)
+      setBusy(false)
+      setMenu(null)
+    }, []),
+  )
   // 缩略图懒加载抽到 useModelThumbUrl(注册制改造:宿主模型框体也用它)
   const {getThumbUrl: thumbUrl, dropThumbUrl} = useModelThumbUrl()
 
   const modelGesture = useCardGesture<ModelEntry>(
+    editing,
     (entry) => onPlaceModel?.(entry),
     onDragStartModel,
   )
   const presetGesture = useCardGesture<PathPreset>(
+    editing,
     (preset) => onPlacePreset?.(preset),
     (preset) => onDragStartPreset?.(preset),
   )
@@ -246,53 +280,59 @@ export function AssetLibraryPanel({
     rigAliases[rig] ?? (rig.length > 12 ? rig.slice(0, 11) + '…' : rig)
   const renameRig = (rig: string) => (ev: React.MouseEvent) => {
     ev.stopPropagation() // 标签在卡片内,不能触发卡片的放置/套用
+    if (editing.readOnly) return
+    const canFinish = editing.guard()
     const name = window
       .prompt(t('pg.lib.rigRenamePrompt'), rigAliases[rig] ?? '')
       ?.trim()
-    if (name)
+    if (name && canFinish())
       void getLibrary()
         .setRigAlias(rig, name)
         .catch((err) => console.warn('[assetLibrary] 设置骨架别名失败', err))
   }
 
   const onPickFiles = async (files: FileList | null) => {
-    if (!files?.length) return
+    const canCommit = fileSelection.current
+    fileSelection.current = null
+    if (!files?.length || !canCommit?.()) return
     setBusy(true)
     try {
       const p = await planImport([...files], getLibrary(), realImportDeps(), t)
-      if (!mountedRef.current) return
+      if (!mountedRef.current || !canCommit()) return
       setChoices(p.similar.map(() => 'reuse'))
-      setPlan(p)
+      setDraft({plan: p, canCommit})
     } finally {
-      if (mountedRef.current) setBusy(false)
+      if (mountedRef.current && canCommit()) setBusy(false)
     }
   }
 
   const confirmImport = async () => {
-    if (!plan) return
+    if (!draft?.canCommit()) return
     setBusy(true)
     try {
+      const {plan} = draft
       await executeImport(plan, choices, getLibrary())
       // 补缩略图:导入成功的 model 项逐个渲染
       await backfillModelThumbnails(plan.items, getLibrary())
-      if (!mountedRef.current) return
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && draft.canCommit()) {
         setBusy(false)
-        setPlan(null)
+        setDraft(null)
       }
     }
   }
 
   const removeEntry = async (id: string) => {
+    if (editing.readOnly) return
+    const canFinish = editing.guard()
     const entry = await getLibrary().getEntry(id)
-    if (!entry) return
+    if (!entry || !mountedRef.current || !canFinish()) return
     const usage = countLibraryEntryUsage(id)
     const message =
       usage > 0
         ? t('pg.lib.delete.inUse', {name: entry.name, count: usage})
         : t('pg.lib.delete.unused', {name: entry.name})
-    if (!window.confirm(message)) return
+    if (!window.confirm(message) || !canFinish()) return
     await getLibrary().deleteEntryDeep(id)
     if (mountedRef.current) {
       dropThumbUrl(id)
@@ -300,10 +340,18 @@ export function AssetLibraryPanel({
   }
 
   const renameEntry = async (id: string) => {
+    if (editing.readOnly) return
+    const canFinish = editing.guard()
     const entry = await getLibrary().getEntry(id)
-    if (!entry) return
+    if (!entry || !mountedRef.current || !canFinish()) return
     const name = window.prompt(t('pg.lib.renamePrompt'), entry.name)?.trim()
-    if (name) await getLibrary().renameEntry(id, name)
+    if (name && canFinish()) await getLibrary().renameEntry(id, name)
+  }
+
+  const openEntryMenu = (id: string) => (event: React.MouseEvent) => {
+    if (editing.readOnly || !getLibrary().canWrite) return
+    event.preventDefault()
+    setMenu({x: event.clientX, y: event.clientY, id})
   }
 
   const renderModelCard = (entry: ModelEntry) => {
@@ -313,14 +361,11 @@ export function AssetLibraryPanel({
         className="cs-asset-card"
         key={entry.id}
         data-placement-active={activeModelId === entry.id}
-        data-disabled={disabled}
-        onPointerDown={disabled ? undefined : modelGesture(entry)}
+        data-disabled={disabled || readOnly}
+        onPointerDown={disabled || readOnly ? undefined : modelGesture(entry)}
         onDragStart={(ev) => ev.preventDefault()}
         title={t('pg.lib.modelCardTitle')}
-        onContextMenu={(ev) => {
-          ev.preventDefault()
-          setMenu({x: ev.clientX, y: ev.clientY, id: entry.id})
-        }}
+        onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
       >
         {url ? (
           <img
@@ -356,26 +401,30 @@ export function AssetLibraryPanel({
     label = entry.name,
   ) => {
     const rigMismatch = filterRig ? entry.rig !== filterRig : false
-    const cardDisabled = disabled || applyDisabled || !onApply || rigMismatch
+    const cardDisabled =
+      readOnly || disabled || applyDisabled || !onApply || rigMismatch
     return (
       <div
         className="cs-asset-card"
         key={entry.id}
         data-disabled={cardDisabled}
-        onClick={cardDisabled ? undefined : () => onApply!(entry)}
-        onContextMenu={(ev) => {
-          ev.preventDefault()
-          setMenu({x: ev.clientX, y: ev.clientY, id: entry.id})
-        }}
+        onClick={
+          cardDisabled
+            ? undefined
+            : () => {
+                if (!editing.readOnly) onApply!(entry)
+              }
+        }
+        onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
       >
         <div className="cs-asset-thumb">{icon}</div>
         {/* 纯查看器模式隐藏改名入口(与导入/删除同套 canWrite 判别,
             终审 M-6):标签仍是纯展示,点击不再弹 prompt */}
         <div
           className="cs-asset-tag"
-          style={getLibrary().canWrite ? {cursor: 'pointer'} : undefined}
+          style={canWrite ? {cursor: 'pointer'} : undefined}
           title={t('pg.lib.rigTitle', {rig: entry.rig})}
-          onClick={getLibrary().canWrite ? renameRig(entry.rig) : undefined}
+          onClick={canWrite ? renameRig(entry.rig) : undefined}
         >
           {rigLabel(entry.rig)}
           {rigMismatch && t('pg.lib.rigMismatch')}
@@ -423,7 +472,8 @@ export function AssetLibraryPanel({
     <div
       className="cs-asset-card"
       key={preset.id}
-      onPointerDown={presetGesture(preset)}
+      data-disabled={disabled || readOnly}
+      onPointerDown={disabled || readOnly ? undefined : presetGesture(preset)}
       onDragStart={(ev) => ev.preventDefault()}
       title={t('pg.lib.pathCardTitle')}
     >
@@ -484,11 +534,15 @@ export function AssetLibraryPanel({
       <div className="cs-asset-head">
         <span className="cs-asset-head-title">{t(KIND_TITLE_KEYS[kind])}</span>
         <div className="cs-asset-head-spacer" />
-        {kind !== 'path' && getLibrary().canWrite && (
+        {kind !== 'path' && canWrite && (
           <button
             className="cs-asset-head-button"
             disabled={busy}
-            onClick={() => fileRef.current?.click()}
+            onClick={() => {
+              if (editing.readOnly) return
+              fileSelection.current = editing.guard()
+              fileRef.current?.click()
+            }}
             title={t('pg.lib.import')}
           >
             <ImportIcon />
@@ -507,6 +561,7 @@ export function AssetLibraryPanel({
         ref={fileRef}
         type="file"
         multiple
+        disabled={!canWrite}
         style={{display: 'none'}}
         onChange={(ev) => {
           void onPickFiles(ev.target.files)
@@ -547,11 +602,13 @@ export function AssetLibraryPanel({
       )}
 
       {/* 姿势框体顶部工具行:抽帧存姿势(纯查看器模式隐藏) */}
-      {kind === 'pose' && getLibrary().canWrite && (
+      {kind === 'pose' && canWrite && (
         <div className="cs-asset-tool-row">
           <DetailPanelButton
             disabled={!canSavePose}
-            onClick={() => void onSavePose?.()}
+            onClick={() => {
+              if (!editing.readOnly) void onSavePose?.()
+            }}
             title={canSavePose ? undefined : t('pg.lib.savePoseDisabled')}
           >
             {t('pg.lib.savePose')}
@@ -570,7 +627,10 @@ export function AssetLibraryPanel({
           {onWritePoseKeyframe && (
             <DetailPanelButton
               className="cs-asset-overlay-action cs-asset-ghost-button"
-              onClick={onWritePoseKeyframe}
+              disabled={readOnly}
+              onClick={() => {
+                if (!editing.readOnly) onWritePoseKeyframe()
+              }}
             >
               {t('pg.pose.addKeyframe')}
             </DetailPanelButton>
@@ -578,7 +638,10 @@ export function AssetLibraryPanel({
           {onClearPose && (
             <DetailPanelButton
               className="cs-asset-overlay-action cs-asset-ghost-button"
-              onClick={onClearPose}
+              disabled={readOnly}
+              onClick={() => {
+                if (!editing.readOnly) onClearPose()
+              }}
             >
               {t('pg.pose.clear')}
             </DetailPanelButton>
@@ -660,7 +723,7 @@ export function AssetLibraryPanel({
       </div>
 
       {/* 确认清单弹层 */}
-      {plan && (
+      {plan && canWrite && (
         <div className="cs-asset-overlay">
           <div className="cs-asset-overlay-title">{plan.summary}</div>
 
@@ -749,7 +812,7 @@ export function AssetLibraryPanel({
             <DetailPanelButton
               className="cs-asset-overlay-action cs-asset-ghost-button"
               disabled={busy}
-              onClick={() => setPlan(null)}
+              onClick={() => setDraft(null)}
             >
               {t('pg.lib.cancel')}
             </DetailPanelButton>
@@ -766,7 +829,7 @@ export function AssetLibraryPanel({
 
       {/* 卡片右键菜单:studio 原生 ContextMenu(点外/Esc 关闭由它处理)。
           纯查看器模式整体隐藏:菜单项全是写操作(重命名/删除) */}
-      {menu && getLibrary().canWrite && (
+      {menu && canWrite && (
         <CanvasContextMenu
           position={{x: menu.x, y: menu.y}}
           onClose={() => setMenu(null)}

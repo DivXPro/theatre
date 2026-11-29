@@ -14,6 +14,7 @@
  * - 标记始终显示在将要生成的精确点位(所见即所得)
  */
 import React, {useEffect, useMemo, useRef, useState} from 'react'
+import {useCurrentSheet} from '@dreamerbird/r3f'
 import {useFrame, useThree} from '@react-three/fiber'
 import {
   BufferAttribute,
@@ -32,6 +33,7 @@ import {
 } from './dropPoint'
 import {getPlacedModelRoots, getPlacementSurfaces} from './PlacementManager'
 import {registerEditorOnly} from './editorOnly'
+import {useCancelUserEdit, useProjectUserEditing} from './projectUserEditing'
 
 type AxisConstraint = 'vertical' | 'horizontal'
 
@@ -96,6 +98,10 @@ export function PathPresetDropRig({
   /** 视平面锚点的基准高度(活动相机当前 Y):起手落点保持旧版手感 */
   heightY: number
 }) {
+  const sheet = useCurrentSheet()
+  const editing = useProjectUserEditing(sheet?.address?.projectId)
+  const [canDrop] = useState(() => editing.guard())
+  useCancelUserEdit(editing, onCancel)
   const invalidate = useThree((s) => s.invalidate)
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)
@@ -182,6 +188,7 @@ export function PathPresetDropRig({
   }
 
   useFrame(() => {
+    if (!canDrop()) return
     const pending = pendingMoveRef.current
     if (!pending) return
     pendingMoveRef.current = null
@@ -196,12 +203,13 @@ export function PathPresetDropRig({
   useEffect(() => {
     const el = gl.domElement
     const onMove = (ev: PointerEvent) => {
+      if (!canDrop()) return
       lastPointerRef.current = {x: ev.clientX, y: ev.clientY}
       pendingMoveRef.current = {x: ev.clientX, y: ev.clientY}
       invalidate()
     }
     const onUp = (ev: PointerEvent) => {
-      if (ev.button !== 0) return
+      if (!canDrop() || ev.button !== 0) return
       // 同 PlacementRigCore:松手在面板 DOM 上(target 非画布)= 静默取消
       if (ev.target !== el) {
         onCancel()
@@ -215,6 +223,7 @@ export function PathPresetDropRig({
       onConfirm({x: p.x, y: p.y, z: p.z})
     }
     const onKey = (ev: KeyboardEvent) => {
+      if (!canDrop()) return
       if (ev.key === 'Escape') {
         onCancel()
         return
@@ -234,6 +243,7 @@ export function PathPresetDropRig({
       }
     }
     const onContextMenu = (ev: MouseEvent) => {
+      if (!canDrop()) return
       ev.preventDefault()
       onCancel()
     }
@@ -248,7 +258,7 @@ export function PathPresetDropRig({
       window.removeEventListener('contextmenu', onContextMenu)
     }
     // solve 每帧用到的值都来自 ref/useThree,闭包稳定
-  }, [gl, camera, raycaster, invalidate, onConfirm, onCancel])
+  }, [canDrop, gl, camera, raycaster, invalidate, onConfirm, onCancel])
 
   return (
     <>

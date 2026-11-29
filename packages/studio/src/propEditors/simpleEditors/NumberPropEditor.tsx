@@ -8,7 +8,10 @@ function NumberPropEditor({
   editingTools,
   value,
   autoFocus,
+  obj,
+  readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_Number>) {
+  const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
   const nudge = useCallback(
     (params: {deltaX: number; deltaFraction: number; magnitude: number}) => {
       return propConfig.nudgeFn({...params, config: propConfig})
@@ -25,6 +28,8 @@ function NumberPropEditor({
       range={propConfig.range}
       nudge={nudge}
       autoFocus={autoFocus}
+      readOnly={readOnly}
+      projectId={obj?.address.projectId}
     />
   )
 }

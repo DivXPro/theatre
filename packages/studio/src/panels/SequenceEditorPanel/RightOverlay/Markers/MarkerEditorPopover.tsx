@@ -9,6 +9,7 @@ import type {CommitOrDiscardOrRecapture} from '@dreamerbird/studio/StudioStore/S
 import {propNameTextCSS} from '@dreamerbird/studio/propEditors/utils/propNameTextCSS'
 import type {StudioHistoricStateSequenceEditorMarker} from '@dreamerbird/core/types/private'
 import BasicStringInput from '@dreamerbird/studio/uiComponents/form/BasicStringInput'
+import {useProjectUserEditingCancel} from '@dreamerbird/studio/projectUserEditing'
 
 const Container = styled.div`
   display: flex;
@@ -31,7 +32,8 @@ const MarkerEditorPopover: React.FC<{
    * Called when user hits enter/escape
    */
   onRequestClose: (reason: string) => void
-}> = ({layoutP, marker}) => {
+  canEdit: () => boolean
+}> = ({layoutP, marker, canEdit}) => {
   const sheet = useVal(layoutP.sheet)
 
   const fns = useMemo(() => {
@@ -39,6 +41,7 @@ const MarkerEditorPopover: React.FC<{
 
     return {
       temporarilySetValue(newLabel: string): void {
+        if (!canEdit()) return
         if (tempTransaction) {
           tempTransaction.discard()
           tempTransaction = undefined
@@ -60,6 +63,7 @@ const MarkerEditorPopover: React.FC<{
         }
       },
       permanentlySetValue(newLabel: string): void {
+        if (!canEdit()) return
         if (tempTransaction) {
           tempTransaction.discard()
           tempTransaction = undefined
@@ -75,7 +79,11 @@ const MarkerEditorPopover: React.FC<{
         })
       },
     }
-  }, [layoutP, sheet])
+  }, [sheet, marker.id, canEdit])
+  useProjectUserEditingCancel(
+    sheet.address.projectId,
+    fns.discardTemporaryValue,
+  )
 
   const inputRef = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => {
@@ -86,6 +94,7 @@ const MarkerEditorPopover: React.FC<{
     <Container>
       <Label>Marker</Label>
       <BasicStringInput
+        projectId={sheet.address.projectId}
         value={marker.label ?? ''}
         {...fns}
         isValid={() => true}

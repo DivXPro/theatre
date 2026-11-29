@@ -1,6 +1,7 @@
 import {useT} from '@dreamerbird/studio/i18n'
 import React, {useEffect, useRef, useState} from 'react'
 import {useLibraryEntries} from '../assetLibrary/library'
+import {useProjectUserEditing} from '../projectUserEditing'
 import {resolveAnimationDuration} from './assetDuration'
 import {animationStripErrorMessage} from './AnimationStripProperties'
 import {insertAnimationStrip, insertObjectAnimationStrip} from './storage'
@@ -86,6 +87,8 @@ export function AddAnimationStripDialog({
   onClose: () => void
 }) {
   const t = useT()
+  const editing = useProjectUserEditing(object.address?.projectId)
+  const [canCommit] = useState(() => editing.guard())
   const isObjectTrack = trackKind === 'object'
   const entries = useLibraryEntries('animation')
   const compatible = entries.filter(
@@ -121,12 +124,12 @@ export function AddAnimationStripDialog({
     setError('')
     void resolveAnimationDuration(asset).then(
       (resolved) => {
-        if (cancelled) return
+        if (cancelled || !canCommit()) return
         setDuration(String(Number(resolved.toFixed(9))))
         setResolvingDuration(false)
       },
       () => {
-        if (cancelled) return
+        if (cancelled || !canCommit()) return
         setError(t('pg.strips.assetError'))
         setResolvingDuration(false)
       },
@@ -134,14 +137,14 @@ export function AddAnimationStripDialog({
     return () => {
       cancelled = true
     }
-  }, [asset, t])
+  }, [asset, canCommit, t])
   return (
     <AnimationStripDialog label={label} onClose={onClose}>
       <form
         onChange={() => setError('')}
         onSubmit={(event) => {
           event.preventDefault()
-          if (!canAdd) return
+          if (!canAdd || !canCommit()) return
           const timing = {
             startMs: Number(start) * 1000,
             sourceInMs: 0,

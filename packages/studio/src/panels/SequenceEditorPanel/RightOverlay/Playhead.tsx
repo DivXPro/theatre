@@ -281,7 +281,7 @@ const Playhead: React.FC<{layoutP: Pointer<SequenceEditorPanelLayout>}> = ({
         },
       },
     }
-  })
+  }, sequence.address.projectId)
 
   useCssCursorLock(isDragging, 'draggingPositionInSequenceEditor', 'ew-resize')
 

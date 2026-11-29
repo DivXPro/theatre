@@ -1,6 +1,7 @@
 import type {Asset, File} from '@dreamerbird/core/types/public'
 
 export interface IEditingTools<T> {
+  readonly readOnly?: boolean
   temporarilySetValue(v: T): void
   discardTemporaryValue(): void
   permanentlySetValue(v: T): void

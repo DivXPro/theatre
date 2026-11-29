@@ -151,6 +151,7 @@ function useBasicKeyframedTrackContextMenu(
 ) {
   return useContextMenu(node, {
     displayName: 'Keyframe Track',
+    projectId: props.leaf.sheetObject.address.projectId,
     items: () => {
       const selectionKeyframes =
         val(
