@@ -628,6 +628,26 @@ const FACADE_COMMANDS: ReadonlyArray<{
     args: {camera: {position: {x: 0, y: 1, z: 2}, target: {x: 0, y: 0, z: 0}}},
   },
   {
+    path: 'exports.updateCaptureTask',
+    command: 'exports.updateCaptureTask',
+    args: {taskId: 'capture-1', camera: {fov: 35}},
+  },
+  {
+    path: 'exports.orbitCaptureTask',
+    command: 'exports.orbitCaptureTask',
+    args: {taskId: 'capture-1', deltaTheta: 0.1, deltaPhi: -0.2},
+  },
+  {
+    path: 'exports.panCaptureTask',
+    command: 'exports.panCaptureTask',
+    args: {taskId: 'capture-1', deltaX: 1, deltaY: -2},
+  },
+  {
+    path: 'exports.dollyCaptureTask',
+    command: 'exports.dollyCaptureTask',
+    args: {taskId: 'capture-1', delta: 0.5},
+  },
+  {
     path: 'exports.releaseCaptureTask',
     command: 'exports.releaseCaptureTask',
     args: {taskId: 'capture-1'},

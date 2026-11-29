@@ -62,6 +62,34 @@ export type RuntimeCaptureCameraOptions = {
 export type CreateCaptureTaskArgs = {camera: RuntimeCaptureCameraOptions}
 export type ReleaseCaptureTaskArgs = {taskId: string}
 
+export type UpdateCaptureTaskArgs = {
+  taskId: string
+  camera: {
+    position?: Vec3
+    target?: Vec3
+    fov?: number
+    near?: number
+    far?: number
+  }
+}
+
+export type OrbitCaptureTaskArgs = {
+  taskId: string
+  deltaTheta: number
+  deltaPhi: number
+}
+
+export type PanCaptureTaskArgs = {
+  taskId: string
+  deltaX: number
+  deltaY: number
+}
+
+export type DollyCaptureTaskArgs = {
+  taskId: string
+  delta: number
+}
+
 /** exports.startVideo 参数 */
 export type VideoExportArgs = ExportRenderArgs & {
   /** 毫秒;缺省完整 sequence */
@@ -320,6 +348,90 @@ export function validateReleaseCaptureTaskArgs(
   if (!isRecord(value)) invalid('参数必须是对象')
   assertKnownKeys(value, ['taskId'], 'exports.releaseCaptureTask')
   return {taskId: requireString(value, 'taskId')}
+}
+
+export function validateUpdateCaptureTaskArgs(
+  value: unknown,
+): UpdateCaptureTaskArgs {
+  if (!isRecord(value)) invalid('参数必须是对象')
+  assertKnownKeys(value, ['taskId', 'camera'], 'exports.updateCaptureTask')
+  const taskId = requireString(value, 'taskId')
+  const camera = value.camera
+  if (!isRecord(camera)) invalid('camera 必须是对象')
+  assertKnownKeys(
+    camera,
+    ['position', 'target', 'fov', 'near', 'far'],
+    'camera',
+  )
+  if (Object.keys(camera).length === 0) {
+    invalid('camera 至少需要 position/target/fov/near/far 之一')
+  }
+  const patch: UpdateCaptureTaskArgs['camera'] = {}
+  if (camera.position !== undefined) {
+    patch.position = requireVec3(camera.position, 'camera.position')
+  }
+  if (camera.target !== undefined) {
+    patch.target = requireVec3(camera.target, 'camera.target')
+  }
+  if (camera.fov !== undefined) {
+    const fov = requireFiniteNumber(camera.fov, 'camera.fov')
+    if (!(fov > 0 && fov < 180)) {
+      invalid('camera.fov 必须在 0 到 180 度之间')
+    }
+    patch.fov = fov
+  }
+  if (camera.near !== undefined) {
+    const near = requireFiniteNumber(camera.near, 'camera.near')
+    if (!(near > 0)) invalid('camera.near 必须大于 0')
+    patch.near = near
+  }
+  if (camera.far !== undefined) {
+    const far = requireFiniteNumber(camera.far, 'camera.far')
+    if (!(far > 0)) invalid('camera.far 必须大于 0')
+    patch.far = far
+  }
+  return {taskId, camera: patch}
+}
+
+export function validateOrbitCaptureTaskArgs(
+  value: unknown,
+): OrbitCaptureTaskArgs {
+  if (!isRecord(value)) invalid('参数必须是对象')
+  assertKnownKeys(
+    value,
+    ['taskId', 'deltaTheta', 'deltaPhi'],
+    'exports.orbitCaptureTask',
+  )
+  return {
+    taskId: requireString(value, 'taskId'),
+    deltaTheta: requireFiniteNumber(value.deltaTheta, 'deltaTheta'),
+    deltaPhi: requireFiniteNumber(value.deltaPhi, 'deltaPhi'),
+  }
+}
+
+export function validatePanCaptureTaskArgs(value: unknown): PanCaptureTaskArgs {
+  if (!isRecord(value)) invalid('参数必须是对象')
+  assertKnownKeys(
+    value,
+    ['taskId', 'deltaX', 'deltaY'],
+    'exports.panCaptureTask',
+  )
+  return {
+    taskId: requireString(value, 'taskId'),
+    deltaX: requireFiniteNumber(value.deltaX, 'deltaX'),
+    deltaY: requireFiniteNumber(value.deltaY, 'deltaY'),
+  }
+}
+
+export function validateDollyCaptureTaskArgs(
+  value: unknown,
+): DollyCaptureTaskArgs {
+  if (!isRecord(value)) invalid('参数必须是对象')
+  assertKnownKeys(value, ['taskId', 'delta'], 'exports.dollyCaptureTask')
+  return {
+    taskId: requireString(value, 'taskId'),
+    delta: requireFiniteNumber(value.delta, 'delta'),
+  }
 }
 
 export function validateVideoExportArgs(value: unknown): VideoExportArgs {

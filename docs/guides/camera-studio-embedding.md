@@ -13,7 +13,7 @@
 ### npm 工程
 
 ```bash
-pnpm add @dreamerbird/camera-studio@1.5.0 @dreamerbird/core@1.5.0 @dreamerbird/studio@1.5.0 @dreamerbird/r3f@1.5.0
+pnpm add @dreamerbird/camera-studio@1.6.0 @dreamerbird/core@1.6.0 @dreamerbird/studio@1.6.0 @dreamerbird/r3f@1.6.0
 ```
 
 Theatre 的四个包使用同一个发行版本。Vite 可以直接解析发行包的入口和演示模型。
@@ -590,6 +590,15 @@ const camera = await api.exports.createCaptureTask({
   camera: {position: {x: 3, y: 2, z: 5}, target: {x: 0, y: 1, z: 0}},
 })
 try {
+  await api.exports.updateCaptureTask({
+    taskId: camera.taskId,
+    camera: {fov: 40},
+  })
+  await api.exports.orbitCaptureTask({
+    taskId: camera.taskId,
+    deltaTheta: Math.PI / 8,
+    deltaPhi: 0,
+  })
   const {jobId} = await api.exports.captureFrame({camera, timeMs: 500})
   let job = await api.jobs.get({jobId})
   while (job.state === 'pending' || job.state === 'running') {

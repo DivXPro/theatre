@@ -2,6 +2,7 @@
  * exports.*(Previs Capture,2026-11-14):
  *
  *  - exports.captureFrame:在隔离场景以显式相机和时间捕获 PNG;
+ *  - exports.*CaptureTask:运行时临时相机的创建、更新、orbit/pan/dolly 与释放;
  *  - exports.captureStill:通过交互式场景控制器捕获 PNG;
  *  - exports.startVideo:指定相机/range/fps/尺寸的确定性 MP4。
  *
@@ -17,7 +18,11 @@ import {getSceneExportController} from '../runtime/exportRuntime'
 import {
   captureFrame,
   createCaptureTask,
+  dollyCaptureTask,
+  orbitCaptureTask,
+  panCaptureTask,
   releaseCaptureTask,
+  updateCaptureTask,
 } from '../runtime/frameCaptureRuntime'
 import type {
   StillExportResult,
@@ -27,13 +32,21 @@ import type {JsonSchema} from '../types'
 import {
   validateCaptureFrameArgs,
   validateCreateCaptureTaskArgs,
+  validateDollyCaptureTaskArgs,
+  validateOrbitCaptureTaskArgs,
+  validatePanCaptureTaskArgs,
   validateReleaseCaptureTaskArgs,
   validateStillExportArgs,
+  validateUpdateCaptureTaskArgs,
   validateVideoExportArgs,
   type CaptureFrameArgs,
   type CreateCaptureTaskArgs,
+  type DollyCaptureTaskArgs,
+  type OrbitCaptureTaskArgs,
+  type PanCaptureTaskArgs,
   type ReleaseCaptureTaskArgs,
   type StillExportArgs,
+  type UpdateCaptureTaskArgs,
   type VideoExportArgs,
 } from '../../videoExport/previsTypes'
 
@@ -41,6 +54,10 @@ import {
 export type ExportsApi = {
   captureFrame(args: CaptureFrameArgs): Promise<{jobId: string}>
   createCaptureTask(args: CreateCaptureTaskArgs): Promise<{taskId: string}>
+  updateCaptureTask(args: UpdateCaptureTaskArgs): Promise<void>
+  orbitCaptureTask(args: OrbitCaptureTaskArgs): Promise<void>
+  panCaptureTask(args: PanCaptureTaskArgs): Promise<void>
+  dollyCaptureTask(args: DollyCaptureTaskArgs): Promise<void>
   releaseCaptureTask(args: ReleaseCaptureTaskArgs): Promise<{released: true}>
   captureStill(args?: StillExportArgs): Promise<{jobId: string}>
   startVideo(args?: VideoExportArgs): Promise<{jobId: string}>
@@ -116,9 +133,14 @@ const startVideoInput: JsonSchema = {
   additionalProperties: false,
 }
 
+const taskIdProperty: JsonSchema = {
+  type: 'string',
+  description: 'exports.createCaptureTask 返回的临时相机 taskId',
+}
+
 const taskIdSchema: JsonSchema = {
   type: 'object',
-  properties: {taskId: {type: 'string'}},
+  properties: {taskId: taskIdProperty},
   required: ['taskId'],
   additionalProperties: false,
 }
@@ -153,18 +175,20 @@ const worldVector: JsonSchema = {
   additionalProperties: false,
 }
 
+const captureCameraProperties: Record<string, JsonSchema> = {
+  position: worldVector,
+  target: worldVector,
+  fov: {type: 'number', description: '垂直视场角 (度), 缺省 50'},
+  near: {type: 'number', description: '近裁剪面, 缺省 0.1'},
+  far: {type: 'number', description: '远裁剪面, 缺省 2000'},
+}
+
 const createCaptureTaskInput: JsonSchema = {
   type: 'object',
   properties: {
     camera: {
       type: 'object',
-      properties: {
-        position: worldVector,
-        target: worldVector,
-        fov: {type: 'number', description: '垂直视场角 (度), 缺省 50'},
-        near: {type: 'number', description: '近裁剪面, 缺省 0.1'},
-        far: {type: 'number', description: '远裁剪面, 缺省 2000'},
-      },
+      properties: captureCameraProperties,
       required: ['position', 'target'],
       additionalProperties: false,
     },
@@ -173,10 +197,72 @@ const createCaptureTaskInput: JsonSchema = {
   additionalProperties: false,
 }
 
+const updateCaptureTaskInput: JsonSchema = {
+  type: 'object',
+  properties: {
+    taskId: taskIdProperty,
+    camera: {
+      type: 'object',
+      description:
+        '只更新提供的字段; position/target/fov/near/far 至少提供一个',
+      properties: captureCameraProperties,
+      additionalProperties: false,
+    },
+  },
+  required: ['taskId', 'camera'],
+  additionalProperties: false,
+}
+
+const orbitCaptureTaskInput: JsonSchema = {
+  type: 'object',
+  properties: {
+    taskId: taskIdProperty,
+    deltaTheta: {
+      type: 'number',
+      description: '方位角增量(弧度,正值绕瞄准点逆时针,俯视)',
+    },
+    deltaPhi: {
+      type: 'number',
+      description: '极角增量(弧度,正值向水平方向下压)',
+    },
+  },
+  required: ['taskId', 'deltaTheta', 'deltaPhi'],
+  additionalProperties: false,
+}
+
+const panCaptureTaskInput: JsonSchema = {
+  type: 'object',
+  properties: {
+    taskId: taskIdProperty,
+    deltaX: {type: 'number', description: '沿相机右方向平移(世界单位)'},
+    deltaY: {type: 'number', description: '沿相机上方向平移(世界单位)'},
+  },
+  required: ['taskId', 'deltaX', 'deltaY'],
+  additionalProperties: false,
+}
+
+const dollyCaptureTaskInput: JsonSchema = {
+  type: 'object',
+  properties: {
+    taskId: taskIdProperty,
+    delta: {
+      type: 'number',
+      description: '沿视线的距离增量(正值 = 靠近瞄准点,负值 = 拉远)',
+    },
+  },
+  required: ['taskId', 'delta'],
+  additionalProperties: false,
+}
+
 const jobIdOutput: JsonSchema = {
   type: 'object',
   properties: {jobId: {type: 'string'}},
   required: ['jobId'],
+}
+
+const voidOutput: JsonSchema = {
+  type: 'object',
+  additionalProperties: false,
 }
 
 const fileDescriptorSchema: JsonSchema = {
@@ -219,6 +305,14 @@ const COMMON_ERROR_CODES = [
   'FORBIDDEN',
   'JOB_CANCELLED',
   'INTERNAL_ERROR',
+] as const
+
+const CAPTURE_TASK_ERROR_CODES = [
+  'API_DISPOSED',
+  'SCENE_UNAVAILABLE',
+  'INVALID_ARGUMENT',
+  'OBJECT_NOT_FOUND',
+  'INVALID_STATE',
 ] as const
 
 function resolveCameraKey(
@@ -322,6 +416,54 @@ export function registerExportCommands(
     errorCodes: ['API_DISPOSED', 'SCENE_UNAVAILABLE', 'INVALID_ARGUMENT'],
     validate: validateCreateCaptureTaskArgs,
     execute: async ({camera}) => createCaptureTask(runtime, camera),
+  })
+
+  registry.register<UpdateCaptureTaskArgs, void>({
+    name: 'exports.updateCaptureTask',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: updateCaptureTaskInput,
+    outputSchema: voidOutput,
+    errorCodes: CAPTURE_TASK_ERROR_CODES,
+    validate: validateUpdateCaptureTaskArgs,
+    execute: async (args) => updateCaptureTask(runtime, args),
+  })
+
+  registry.register<OrbitCaptureTaskArgs, void>({
+    name: 'exports.orbitCaptureTask',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: orbitCaptureTaskInput,
+    outputSchema: voidOutput,
+    errorCodes: CAPTURE_TASK_ERROR_CODES,
+    validate: validateOrbitCaptureTaskArgs,
+    execute: async (args) => orbitCaptureTask(runtime, args),
+  })
+
+  registry.register<PanCaptureTaskArgs, void>({
+    name: 'exports.panCaptureTask',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: panCaptureTaskInput,
+    outputSchema: voidOutput,
+    errorCodes: CAPTURE_TASK_ERROR_CODES,
+    validate: validatePanCaptureTaskArgs,
+    execute: async (args) => panCaptureTask(runtime, args),
+  })
+
+  registry.register<DollyCaptureTaskArgs, void>({
+    name: 'exports.dollyCaptureTask',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: dollyCaptureTaskInput,
+    outputSchema: voidOutput,
+    errorCodes: CAPTURE_TASK_ERROR_CODES,
+    validate: validateDollyCaptureTaskArgs,
+    execute: async (args) => dollyCaptureTask(runtime, args),
   })
 
   registry.register<ReleaseCaptureTaskArgs, {released: true}>({

@@ -485,6 +485,269 @@ describe('exports.captureFrame', () => {
       startCommand(registry, 'exports.captureFrame', args),
     ).rejects.toMatchObject({code: 'SCENE_UNAVAILABLE'})
   })
+
+  test('update moves the task camera in place and supports partial patches', async () => {
+    const {registry, runtime, sheet, project} = makeScene()
+    const {context, formalCamera} = mountIsolatedContext()
+    const taskId = await createTask(registry)
+    const task = runtime.captureTasks.get(taskId)!
+    sheet.sequence.position = 1.25
+    const historic = JSON.stringify(val(privateAPI(project).pointers.historic))
+    const revision = runtime.revision
+    const objects = await registry.execute('objects.list', {}, ctx())
+
+    await expect(
+      registry.execute(
+        'exports.updateCaptureTask',
+        {
+          taskId,
+          camera: {
+            position: {x: 2, y: 3, z: 5},
+            target: {x: 0, y: 1, z: 0},
+            fov: 35,
+            near: 0.2,
+            far: 80,
+          },
+        },
+        ctx(),
+      ),
+    ).resolves.toBeUndefined()
+
+    expect(task.camera.position.toArray()).toEqual([2, 3, 5])
+    expect(task.target.toArray()).toEqual([0, 1, 0])
+    expect(task.camera).toMatchObject({fov: 35, near: 0.2, far: 80})
+    const direction = task.camera.getWorldDirection(new Vector3())
+    expect(
+      direction.distanceTo(new Vector3(-2, -2, -5).normalize()),
+    ).toBeCloseTo(0)
+
+    await registry.execute(
+      'exports.updateCaptureTask',
+      {taskId, camera: {fov: 28}},
+      ctx(),
+    )
+    expect(task.camera.position.toArray()).toEqual([2, 3, 5])
+    expect(task.target.toArray()).toEqual([0, 1, 0])
+    expect(task.camera.fov).toBe(28)
+
+    expect(sheet.sequence.position).toBe(1.25)
+    expect(runtime.revision).toBe(revision)
+    expect(context.scene.children).toHaveLength(1)
+    expect(formalCamera.position.toArray()).toEqual([0, 0, 0])
+    expect(formalCamera.quaternion.toArray()).toEqual([0, 0, 0, 1])
+    await expect(registry.execute('objects.list', {}, ctx())).resolves.toEqual(
+      objects,
+    )
+    expect(JSON.stringify(val(privateAPI(project).pointers.historic))).toBe(
+      historic,
+    )
+  })
+
+  test('orbit rotates the task camera around its target only', async () => {
+    const {registry, runtime} = makeScene()
+    mountIsolatedContext()
+    const taskId = await createTask(registry)
+    const task = runtime.captureTasks.get(taskId)!
+    const radius = task.camera.position.distanceTo(task.target)
+
+    await registry.execute(
+      'exports.orbitCaptureTask',
+      {taskId, deltaTheta: Math.PI / 2, deltaPhi: 0},
+      ctx(),
+    )
+
+    expect(task.camera.position.x).toBeCloseTo(4)
+    expect(task.camera.position.y).toBeCloseTo(2)
+    expect(task.camera.position.z).toBeCloseTo(0)
+    expect(task.camera.position.distanceTo(task.target)).toBeCloseTo(radius)
+  })
+
+  test('pan translates the task camera and target together', async () => {
+    const {registry, runtime} = makeScene()
+    mountIsolatedContext()
+    const taskId = await createTask(registry)
+    const task = runtime.captureTasks.get(taskId)!
+    const direction = task.camera.getWorldDirection(new Vector3())
+
+    await registry.execute(
+      'exports.panCaptureTask',
+      {taskId, deltaX: 1, deltaY: 2},
+      ctx(),
+    )
+
+    expect(task.camera.position.toArray()).toEqual([2, 4, 3])
+    expect(task.target.toArray()).toEqual([2, 4, 0])
+    expect(
+      task.camera.getWorldDirection(new Vector3()).distanceTo(direction),
+    ).toBeCloseTo(0)
+  })
+
+  test('dolly moves the task camera along its view line and clamps at near', async () => {
+    const {registry, runtime} = makeScene()
+    mountIsolatedContext()
+    const taskId = await createTask(registry)
+    const task = runtime.captureTasks.get(taskId)!
+    const distance = task.camera.position.distanceTo(task.target)
+
+    await registry.execute(
+      'exports.dollyCaptureTask',
+      {taskId, delta: 1},
+      ctx(),
+    )
+    expect(task.camera.position.distanceTo(task.target)).toBeCloseTo(
+      distance - 1,
+    )
+
+    await registry.execute(
+      'exports.dollyCaptureTask',
+      {taskId, delta: 100},
+      ctx(),
+    )
+    expect(task.camera.position.distanceTo(task.target)).toBeCloseTo(
+      task.camera.near,
+    )
+  })
+
+  test('task camera navigation leaves the user view, revision and playhead untouched', async () => {
+    const viewer = makeScene()
+    const {context, formalCamera} = mountIsolatedContext()
+    const taskId = await createTask(viewer.registry)
+    viewer.sheet.sequence.position = 0.75
+    const viewerBefore = {...viewer.scene}
+    const revision = viewer.runtime.revision
+    const historic = JSON.stringify(
+      val(privateAPI(viewer.project).pointers.historic),
+    )
+    const formalPosition = formalCamera.position.clone()
+    const formalQuaternion = formalCamera.quaternion.toArray()
+
+    await viewer.registry.execute(
+      'exports.updateCaptureTask',
+      {taskId, camera: {position: {x: 2, y: 3, z: 5}, fov: 35}},
+      ctx(),
+    )
+    await viewer.registry.execute(
+      'exports.orbitCaptureTask',
+      {taskId, deltaTheta: 0.2, deltaPhi: 0.1},
+      ctx(),
+    )
+    await viewer.registry.execute(
+      'exports.panCaptureTask',
+      {taskId, deltaX: 0.5, deltaY: -0.25},
+      ctx(),
+    )
+    await viewer.registry.execute(
+      'exports.dollyCaptureTask',
+      {taskId, delta: 0.25},
+      ctx(),
+    )
+
+    expect(viewer.scene).toEqual(viewerBefore)
+    expect(viewer.sheet.sequence.position).toBe(0.75)
+    expect(viewer.runtime.revision).toBe(revision)
+    expect(formalCamera.position).toEqual(formalPosition)
+    expect(formalCamera.quaternion.toArray()).toEqual(formalQuaternion)
+    expect(context.scene.children).toHaveLength(1)
+    expect(
+      JSON.stringify(val(privateAPI(viewer.project).pointers.historic)),
+    ).toBe(historic)
+  })
+
+  test('captureFrame sees the moved task camera', async () => {
+    const {registry, runtime} = makeScene()
+    mountIsolatedContext()
+    const taskId = await createTask(registry)
+    await registry.execute(
+      'exports.updateCaptureTask',
+      {taskId, camera: {position: {x: 0, y: 5, z: 0}}},
+      ctx(),
+    )
+    const jobId = await startCommand(registry, 'exports.captureFrame', {
+      camera: {taskId},
+      timeMs: 0,
+    })
+    expect(tasks[0]?.args.camera).toBe(runtime.captureTasks.get(taskId)!.camera)
+    tasks[0]!.resolve(fakeStillResult())
+    await settleJob(runtime, jobId)
+  })
+
+  test('task camera edits reject invalid geometry and captures in flight', async () => {
+    const {registry, runtime} = makeScene()
+    mountIsolatedContext()
+    const taskId = await createTask(registry)
+    const jobId = await startCommand(registry, 'exports.captureFrame', {
+      camera: {taskId},
+      timeMs: 0,
+    })
+
+    for (const [name, args] of [
+      ['exports.updateCaptureTask', {camera: {fov: 30}}],
+      ['exports.orbitCaptureTask', {deltaTheta: 0.1, deltaPhi: 0}],
+      ['exports.panCaptureTask', {deltaX: 1, deltaY: 0}],
+      ['exports.dollyCaptureTask', {delta: 0.5}],
+    ] as const) {
+      await expect(
+        registry.execute(name, {taskId, ...args}, ctx()),
+      ).rejects.toMatchObject({code: 'INVALID_STATE'})
+    }
+
+    runtime.jobs.cancel(jobId)
+    await settleJob(runtime, jobId)
+
+    await expect(
+      registry.execute(
+        'exports.updateCaptureTask',
+        {taskId, camera: {}},
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await expect(
+      registry.execute(
+        'exports.updateCaptureTask',
+        {taskId, camera: {near: 10, far: 5}},
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await expect(
+      registry.execute(
+        'exports.updateCaptureTask',
+        {taskId, camera: {position: {x: 1, y: 2, z: 0}}},
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    for (const [name, args] of [
+      ['exports.orbitCaptureTask', {deltaTheta: Infinity, deltaPhi: 0}],
+      ['exports.panCaptureTask', {deltaX: 0, deltaY: NaN}],
+      ['exports.dollyCaptureTask', {delta: Infinity}],
+    ] as const) {
+      await expect(
+        registry.execute(name, {taskId, ...args}, ctx()),
+      ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    }
+  })
+
+  test('task camera edits require an isolated context and a live task', async () => {
+    const {registry} = makeScene({withContext: false})
+    await expect(
+      registry.execute(
+        'exports.updateCaptureTask',
+        {taskId: 'missing', camera: {fov: 30}},
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'SCENE_UNAVAILABLE'})
+
+    mountIsolatedContext()
+    for (const [name, args] of [
+      ['exports.updateCaptureTask', {camera: {fov: 30}}],
+      ['exports.orbitCaptureTask', {deltaTheta: 0.1, deltaPhi: 0}],
+      ['exports.panCaptureTask', {deltaX: 1, deltaY: 0}],
+      ['exports.dollyCaptureTask', {delta: 0.5}],
+    ] as const) {
+      await expect(
+        registry.execute(name, {taskId: 'missing', ...args}, ctx()),
+      ).rejects.toMatchObject({code: 'OBJECT_NOT_FOUND'})
+    }
+  })
 })
 
 describe('legacy exports in a read-only viewer', () => {
@@ -562,6 +825,19 @@ describe('注册元数据与命令面', () => {
       expect(described.get(name)!.jobResultSchema!.required).toEqual(
         expect.arrayContaining(['fileId', 'fileName', 'mimeType', 'size']),
       )
+    }
+    for (const name of [
+      'exports.updateCaptureTask',
+      'exports.orbitCaptureTask',
+      'exports.panCaptureTask',
+      'exports.dollyCaptureTask',
+    ]) {
+      expect(described.get(name)).toMatchObject({
+        kind: 'mutation',
+        stateDomain: 'session',
+        undoable: 'none',
+        acceptsExpectedRevision: false,
+      })
     }
   })
 

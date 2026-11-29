@@ -138,11 +138,15 @@ export type {
   CaptureCameraReference,
   CaptureFrameArgs,
   CreateCaptureTaskArgs,
+  DollyCaptureTaskArgs,
+  OrbitCaptureTaskArgs,
+  PanCaptureTaskArgs,
   ReleaseCaptureTaskArgs,
   RuntimeCaptureCameraOptions,
   StillExportArgs,
   VideoExportArgs,
   StillExportResult,
+  UpdateCaptureTaskArgs,
 } from './videoExport/previsTypes'
 export type {JobsApi} from './agent/commands/jobs'
 export type {VideoExportResult} from './agent/runtime/exportRuntime'

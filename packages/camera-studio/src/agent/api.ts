@@ -395,6 +395,10 @@ export function createCameraStudioApi(
     exports: {
       captureFrame: (args) => invoke('exports.captureFrame', args),
       createCaptureTask: (args) => invoke('exports.createCaptureTask', args),
+      updateCaptureTask: (args) => invoke('exports.updateCaptureTask', args),
+      orbitCaptureTask: (args) => invoke('exports.orbitCaptureTask', args),
+      panCaptureTask: (args) => invoke('exports.panCaptureTask', args),
+      dollyCaptureTask: (args) => invoke('exports.dollyCaptureTask', args),
       releaseCaptureTask: (args) => invoke('exports.releaseCaptureTask', args),
       captureStill: (args) => invoke('exports.captureStill', args),
       startVideo: (args) => invoke('exports.startVideo', args),

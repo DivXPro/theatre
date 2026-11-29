@@ -659,6 +659,12 @@ export type CreateCaptureTaskArgs = {
 export function disposeCameraStudio(ctx?: BootCtx): Promise<void>;
 
 // @public (undocumented)
+export type DollyCaptureTaskArgs = {
+    taskId: string;
+    delta: number;
+};
+
+// @public (undocumented)
 export type EntryKind = 'model' | 'pose' | 'animation';
 
 // @public
@@ -691,6 +697,10 @@ export type ExportsApi = {
     createCaptureTask(args: CreateCaptureTaskArgs): Promise<{
         taskId: string;
     }>;
+    updateCaptureTask(args: UpdateCaptureTaskArgs): Promise<void>;
+    orbitCaptureTask(args: OrbitCaptureTaskArgs): Promise<void>;
+    panCaptureTask(args: PanCaptureTaskArgs): Promise<void>;
+    dollyCaptureTask(args: DollyCaptureTaskArgs): Promise<void>;
     releaseCaptureTask(args: ReleaseCaptureTaskArgs): Promise<{
         released: true;
     }>;
@@ -1072,6 +1082,20 @@ export type ObjectsApi = {
         deleted: SceneObjectId;
         revision: number;
     }>;
+};
+
+// @public (undocumented)
+export type OrbitCaptureTaskArgs = {
+    taskId: string;
+    deltaTheta: number;
+    deltaPhi: number;
+};
+
+// @public (undocumented)
+export type PanCaptureTaskArgs = {
+    taskId: string;
+    deltaX: number;
+    deltaY: number;
 };
 
 // @public (undocumented)
@@ -1492,6 +1516,18 @@ export type UiPanelKind = 'model' | 'pose' | 'animation' | 'path';
 
 // @public (undocumented)
 export function unregisterModelPicker(): void;
+
+// @public (undocumented)
+export type UpdateCaptureTaskArgs = {
+    taskId: string;
+    camera: {
+        position?: Vec3;
+        target?: Vec3;
+        fov?: number;
+        near?: number;
+        far?: number;
+    };
+};
 
 // @public (undocumented)
 export function useCameraStudio(config?: CameraStudioConfig): CameraStudioHandle;

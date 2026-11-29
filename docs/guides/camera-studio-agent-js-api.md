@@ -205,8 +205,28 @@ if (job.state === 'succeeded') {
 `api.exports.captureFrame({camera, timeMs, ...renderOptions})` 在专用取帧实例中按指定毫秒
 生成 PNG。`camera` 可传正式机位的 `{key}`，也可传
 `api.exports.createCaptureTask({camera: {position, target, fov?, near?, far?}})` 返回的
-`{taskId}`。任务结束时调用 `api.exports.releaseCaptureTask({taskId})`，也可用
-`api.jobs.cancel({jobId})` 中止当前取帧。临时摄像头保存在后台会话内存中。
+`{taskId}`。临时相机支持在取帧之间原地调整：
+
+- `api.exports.updateCaptureTask({taskId, camera})`：只更新提供的
+  `position` / `target` / `fov` / `near` / `far`，未提供的字段保持不变。
+- `api.exports.orbitCaptureTask({taskId, deltaTheta, deltaPhi})`：围绕当前目标点旋转。
+- `api.exports.panCaptureTask({taskId, deltaX, deltaY})`：沿相机右/上方向平移相机和目标点。
+- `api.exports.dollyCaptureTask({taskId, delta})`：沿视线靠近（正值）或拉远（负值）。
+
+```ts
+const {taskId} = await api.exports.createCaptureTask({
+  camera: {position: {x: 4, y: 3, z: 6}, target: {x: 0, y: 1, z: 0}, fov: 45},
+})
+await api.exports.updateCaptureTask({taskId, camera: {fov: 35}})
+await api.exports.orbitCaptureTask({taskId, deltaTheta: Math.PI / 8, deltaPhi: 0})
+await api.exports.dollyCaptureTask({taskId, delta: 1})
+const {jobId} = await api.exports.captureFrame({camera: {taskId}, timeMs: 500})
+```
+
+这些命令只修改隔离实例里的临时 `PerspectiveCamera`，不会移动用户导演视角、活动机位或
+播放头。取帧任务进行中会返回 `INVALID_STATE`，避免修改正在渲染的帧；任务结束时调用
+`api.exports.releaseCaptureTask({taskId})`，也可用 `api.jobs.cancel({jobId})` 中止当前
+取帧。临时摄像头保存在后台会话内存中。
 
 宿主需用 `scene.captureOnly` 挂载独立的 Camera Studio 实例并提供已提交快照。挂载方式
 和最小示例见[集成指南](./camera-studio-embedding.md#agent-接管与后台取帧)。

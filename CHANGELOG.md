@@ -1,5 +1,9 @@
 # Theatre.js changelog
 
+## 1.6.0
+
+- Camera Studio 的 Agent 临时相机会话新增 `updateCaptureTask`、`orbitCaptureTask`、`panCaptureTask` 和 `dollyCaptureTask`。Agent 可以在独立取帧实例中调整视角后按指定时间取帧，不影响用户机位、场景 revision 或播放头。
+
 ## 1.5.0
 
 - Studio 支持按项目动态切换只读模式。Agent 接管时丢弃未提交的输入和拖拽，用户仍可选择对象、查看属性和浏览时间轴。
