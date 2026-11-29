@@ -102,15 +102,13 @@
 }
 
 .cs-preview-frame {
-  @apply absolute z-[5] aspect-video pointer-events-none;
+  @apply absolute z-[5] aspect-video pointer-events-none bg-transparent;
   width: min(20%, 232px);
   border: 1px solid var(--cs-theme-border, rgba(255, 255, 255, 0.14));
   border-radius: var(--cs-theme-radius, 8px);
-  background: var(--cs-theme-surface, rgba(24, 24, 28, 0.4));
 }
 .cs-preview-frame[data-manga] {
   border-color: var(--cs-theme-border, rgba(35, 38, 43, 0.35));
-  @apply bg-transparent;
 }
 .cs-placement-status,
 .cs-shot-view-status {
