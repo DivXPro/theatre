@@ -1,5 +1,9 @@
 # Theatre.js changelog
 
+## 1.6.1
+
+- 修复深色主题下普通模式的画中画黑屏。普通和漫画模式的预览边框背景均为透明，保留边框和相机选择器。
+
 ## 1.6.0
 
 - Camera Studio 的 Agent 临时相机会话新增 `updateCaptureTask`、`orbitCaptureTask`、`panCaptureTask` 和 `dollyCaptureTask`。Agent 可以在独立取帧实例中调整视角后按指定时间取帧，不影响用户机位、场景 revision 或播放头。
