@@ -7,6 +7,7 @@
  * 库条目时追加置灰缺失项如实显示。
  */
 import type {PoseEntry} from '../assetLibrary/types'
+import type {PoseCategory} from './PosePickerFrame'
 import {parsePoseValue} from './poseValue'
 
 export type PoseOptionKey = 'bind' | `lib:${string}`
@@ -18,8 +19,27 @@ export type PoseOption = {
   label: string
   disabled?: boolean
   hint?: string
+  category?: PoseCategory
   /** 缩略图 URL(条目带 thumbnailId 且解析完成时由调用方注入) */
   thumbUrl?: string
+}
+
+function poseCategory(id: string): PoseCategory | undefined {
+  if (!id.startsWith('seed-pose-')) return undefined
+  const name = id.slice('seed-pose-'.length)
+  if (/^dpl-combat-/.test(name)) return 'combat'
+  if (/^dpl-(exercise|pool|sporting|yoga)-/.test(name)) return 'sport'
+  if (
+    /^(dpl-(couples|socializing|celebration-hug)-|wave-|point-|bow$)/.test(name)
+  )
+    return 'interaction'
+  if (
+    /^(dpl-(sitting|standing|pinups)-|stand-|arms-akimbo$|think$|sit-|squat$|kneel$)/.test(
+      name,
+    )
+  )
+    return 'common'
+  return 'action'
 }
 
 export function buildPoseOptions(args: {
@@ -57,6 +77,7 @@ export function buildPoseOptions(args: {
     {
       key: 'bind',
       label: t('pg.pose.tPose'),
+      category: 'common',
       ...(bindThumbUrl ? {thumbUrl: bindThumbUrl} : {}),
     },
   ]
@@ -67,6 +88,7 @@ export function buildPoseOptions(args: {
     options.push({
       key: `lib:${entry.id}`,
       label: nameOf?.(entry) ?? entry.name,
+      category: poseCategory(entry.id),
       disabled: rigMismatch || undefined,
       hint: rigMismatch ? t('pg.lib.rigMismatch') : undefined,
       ...(thumbUrl ? {thumbUrl} : {}),

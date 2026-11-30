@@ -95,7 +95,7 @@ export const camera = {
   'pg.props.scenePose': 'シーンのポーズ',
   'pg.props.trackTarget': '保存先',
   'pg.strips.track': 'アクショントラック',
-  'pg.strips.addTrack': 'タイムラインにアクショントラックを追加',
+  'pg.strips.addTrack': 'トラックを追加',
   'pg.strips.addClip': 'クリップを追加',
   'pg.strips.asset': 'アクション',
   'pg.strips.pickAsset': 'アクションを選択',

@@ -22,6 +22,35 @@ export function resolveStripDrag({
   clamp?: (positionMs: number) => number
 }) {
   const offsets = edit === 'move' ? [0, stripEndMs(strip) - strip.startMs] : [0]
+  const {value, ...result} = resolveTimelineDrag({
+    offsets,
+    positionMs,
+    radiusMs,
+    targetsMs,
+    grid,
+    preview,
+    clamp,
+  })
+  return {...result, strip: value}
+}
+
+export function resolveTimelineDrag<Value>({
+  offsets,
+  positionMs,
+  radiusMs,
+  targetsMs,
+  grid,
+  preview,
+  clamp,
+}: {
+  offsets: readonly number[]
+  positionMs: number
+  radiusMs: number
+  targetsMs: readonly number[]
+  grid: (positionMs: number) => number
+  preview: (positionMs: number) => Value
+  clamp?: (positionMs: number) => number
+}) {
   const candidates = targetsMs
     .flatMap((snapMs) =>
       offsets.map((offset) => {
@@ -49,12 +78,12 @@ export function resolveStripDrag({
 
   for (const {snapMs, candidateMs} of candidates) {
     try {
-      return {snapMs, candidateMs, strip: preview(candidateMs)}
+      return {snapMs, candidateMs, value: preview(candidateMs)}
     } catch {
       continue
     }
   }
   const gridMs = grid(positionMs)
   const candidateMs = clamp ? clamp(gridMs) : gridMs
-  return {snapMs: null, candidateMs, strip: preview(candidateMs)}
+  return {snapMs: null, candidateMs, value: preview(candidateMs)}
 }

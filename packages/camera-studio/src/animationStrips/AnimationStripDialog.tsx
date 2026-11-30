@@ -15,12 +15,14 @@ export function AnimationStripDialog({
   children,
   modal = true,
   anchorTop,
+  className,
 }: {
   label: string
   onClose: () => void
   children: React.ReactNode
   modal?: boolean
   anchorTop?: number
+  className?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -34,7 +36,9 @@ export function AnimationStripDialog({
   }, [modal])
   return (
     <dialog
-      className="cs-strip-properties cs-strip-dialog"
+      className={['cs-strip-properties cs-strip-dialog', className]
+        .filter(Boolean)
+        .join(' ')}
       ref={ref}
       aria-label={label}
       open={modal ? undefined : true}

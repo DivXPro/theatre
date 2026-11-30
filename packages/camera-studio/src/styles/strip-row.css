@@ -25,39 +25,6 @@
   padding-right: 24px;
 }
 
-.cs-strip-row-add-track-menu {
-  @apply fixed grid;
-  min-width: 148px;
-  padding: 4px;
-  background: var(--cs-theme-raised-surface, #25272e);
-  border: 1px solid var(--cs-theme-border, rgba(255, 255, 255, 0.12));
-  border-radius: var(--cs-theme-radius, 5px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  @apply pointer-events-auto;
-}
-
-.cs-strip-row-add-track-menu-item {
-  @apply flex items-center;
-  min-height: 24px;
-  @apply m-0;
-  padding: 0 8px;
-  color: var(--cs-theme-secondary-text, var(--theatre-text-secondary, #ccc));
-  @apply bg-transparent;
-  border: 0;
-  border-radius: var(--cs-theme-radius, 3px);
-  outline: none;
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-  @apply whitespace-nowrap cursor-pointer;
-
-  &:hover,
-  &:focus-visible {
-    color: var(--cs-theme-text, var(--theatre-text-primary, #fff));
-    background: var(--cs-theme-hover-background, rgba(255, 255, 255, 0.075));
-  }
-}
-
 .cs-strip-row-header-status {
   @apply min-w-0 overflow-hidden;
   color: var(--cs-theme-muted-text, var(--theatre-text-muted, #888));

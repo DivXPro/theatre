@@ -15,28 +15,134 @@
   }
 }
 
-.cs-character-path-popup {
-  @apply grid gap-2 p-3;
-  width: 252px;
-  background: var(--cs-theme-raised-surface, var(--theatre-bg-panel, #25252a));
-  color: var(--cs-theme-text, var(--theatre-text-primary, #f1f1f1));
-  border: 1px solid var(--cs-theme-border, #555);
-  border-radius: var(--cs-theme-radius, 6px);
-  pointer-events: all;
+.cs-picker-popover {
   z-index: 10000;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 160px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: min(320px, calc(100vh - 16px));
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--theatre-panel-border, #1f1f1f);
+  border-radius: 6px;
+  background: var(--theatre-panel-bg, #282b2f);
+  color: var(--theatre-text-primary, #fff);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+  font: var(--theatre-font-size, 11px)
+    var(--theatre-font-family, system-ui, sans-serif);
+  pointer-events: auto;
+
+  [role='menu']:focus {
+    outline: none;
+  }
 }
-.cs-character-path-field {
-  @apply grid gap-1;
+
+.cs-track-add-menu {
+  min-width: 188px;
 }
-.cs-character-path-control {
-  @apply flex items-center w-full;
-}
-.cs-character-path-trigger {
-  @apply min-w-0 bg-transparent whitespace-nowrap overflow-hidden text-ellipsis cursor-pointer;
-  flex: 1 1 auto;
+
+.cs-picker-trigger,
+.cs-picker-popover .cs-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
   color: inherit;
-  border: 1px solid var(--cs-theme-border, #555);
-  border-radius: var(--cs-theme-radius, 3px);
-  font-size: var(--cs-theme-font-size, 10px);
-  padding: 2px 4px;
+  font: inherit;
+  cursor: pointer;
+
+  > svg {
+    flex: none;
+  }
+}
+
+.cs-picker-trigger {
+  align-self: center;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+
+  &:hover:not(:disabled),
+  &[aria-expanded='true'] {
+    border-color: var(--theatre-panel-border, #1f1f1f);
+    background: var(--theatre-selected-bg, #363d43);
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--theatre-text-secondary, #ccc);
+  }
+}
+
+.cs-picker-popover .cs-picker-item {
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  outline: none;
+
+  &:hover:not(:disabled),
+  &:focus {
+    background: var(--theatre-selected-bg, #363d43);
+  }
+
+  &:disabled {
+    color: var(--theatre-text-muted, #888);
+    cursor: default;
+  }
+}
+
+.cs-picker-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-picker-thumb {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 4px;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.cs-picker-message {
+  padding: 4px 8px;
+  color: var(--theatre-text-secondary, #ccc);
+
+  &[role='alert'] {
+    color: var(--theatre-ui-danger, #ff9c92);
+  }
+}
+
+.cs-picker-separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--theatre-panel-border, #1f1f1f);
+}
+
+.cs-picker-dialog-portal {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cs-path-picker-field {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
 }

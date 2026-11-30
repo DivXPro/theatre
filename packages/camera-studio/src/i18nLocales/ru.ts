@@ -95,7 +95,7 @@ export const camera = {
   'pg.props.scenePose': 'Поза сцены',
   'pg.props.trackTarget': 'Куда сохранить',
   'pg.strips.track': 'Дорожка действий',
-  'pg.strips.addTrack': 'Добавить дорожку действий на шкалу времени',
+  'pg.strips.addTrack': 'Добавить дорожку',
   'pg.strips.addClip': 'Добавить клип',
   'pg.strips.asset': 'Действие',
   'pg.strips.pickAsset': 'Выберите действие',

@@ -43,3 +43,106 @@
     font: inherit;
   }
 }
+
+.cs-strip-dialog.cs-path-clip-dialog {
+  width: min(420px, calc(100vw - 24px));
+  padding: 0;
+  line-height: 1.4;
+  --cs-path-clip-border: var(
+    --cs-theme-border,
+    var(--theatre-panel-border, #555)
+  );
+
+  header,
+  .cs-path-clip-fields,
+  footer {
+    padding: 14px 18px;
+  }
+
+  header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+    border-bottom: 1px solid var(--cs-path-clip-border);
+
+    strong {
+      font-size: 15px;
+      white-space: normal;
+    }
+
+    span {
+      @apply overflow-hidden text-ellipsis whitespace-nowrap;
+    }
+  }
+
+  header span,
+  small {
+    color: var(--cs-theme-muted-text, var(--theatre-text-muted, #989da1));
+    font-size: 12px;
+  }
+
+  .cs-path-clip-fields {
+    display: grid;
+    gap: 14px;
+  }
+
+  .cs-path-clip-timing {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 12px;
+  }
+
+  .cs-path-picker-field,
+  label {
+    gap: 5px;
+    min-width: 0;
+    margin: 0;
+    color: var(--cs-theme-secondary-text, var(--theatre-text-secondary, #ccc));
+    font-size: 12px;
+  }
+
+  input,
+  .cs-picker-trigger {
+    box-sizing: border-box;
+    min-height: 34px;
+    padding: 5px 9px;
+    color: var(--cs-theme-text, var(--theatre-text-primary, #fff));
+    font-size: 13px;
+  }
+
+  [role='alert'] {
+    margin: 0;
+  }
+
+  footer {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--cs-path-clip-border);
+
+    button {
+      min-height: 32px;
+      padding: 4px 12px;
+
+      &:hover:not(:disabled) {
+        background: var(
+          --cs-theme-hover-background,
+          var(--theatre-ui-hover, #303336)
+        );
+      }
+    }
+
+    button[type='submit'] {
+      border-color: var(
+        --cs-theme-selected-border,
+        var(--theatre-selected-border, #566c64)
+      );
+      background: var(
+        --cs-theme-selected-background,
+        var(--theatre-selected-bg, #363d43)
+      );
+      color: var(--cs-theme-accent, var(--theatre-accent, #b7e0d0));
+      font-weight: 600;
+    }
+  }
+}

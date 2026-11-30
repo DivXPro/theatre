@@ -4,11 +4,11 @@ import type {Pointer} from '@dreamerbird/dataverse'
 import {useT} from '@dreamerbird/studio/i18n'
 import {
   type SequenceEditorPanelLayout,
-  SequenceRowIconButton,
-  useDrag,
-  useContextMenu,
-  useRefAndState,
   PortalContext,
+  SequenceRowIconButton,
+  useContextMenu,
+  useDrag,
+  useRefAndState,
 } from '@dreamerbird/studio/camera-studio'
 import React, {
   useCallback,
@@ -19,6 +19,8 @@ import React, {
 } from 'react'
 import {createPortal} from 'react-dom'
 import {useAnimationEntriesById} from '../assetLibrary/library'
+import {CharacterPathClipDialog} from '../characterPaths/CharacterPathTrackRow'
+import type {CharacterPathTrackObject} from '../characterPaths/storage'
 import {getUiConfig} from '../uiConfig'
 import {
   useCancelUserEdit,
@@ -82,12 +84,121 @@ function timelineLeft(leftPadding: number, positionMs: number) {
   }px)`
 }
 
+function TrackAddMenuContents({
+  canAddBone,
+  canAddPath,
+  unreadable,
+  menuRef,
+  style,
+  close,
+  addTrack,
+  addPath,
+}: {
+  canAddBone: boolean
+  canAddPath: boolean
+  unreadable: boolean
+  menuRef: React.RefObject<HTMLDivElement | null>
+  style: React.CSSProperties
+  close: (restoreFocus?: boolean) => void
+  addTrack: (kind: AnimationTrackKind) => void
+  addPath: () => void
+}) {
+  const t = useT()
+
+  useEffect(() => {
+    menuRef.current
+      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+      ?.focus({preventScroll: true})
+  }, [])
+
+  const moveFocus = (event: React.KeyboardEvent) => {
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault()
+      event.stopPropagation()
+      close(event.key === 'Escape')
+      return
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]:not(:disabled)',
+      ) ?? [],
+    )
+    if (!items.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    const current = items.indexOf(document.activeElement as HTMLButtonElement)
+    const delta = event.key === 'ArrowDown' ? 1 : -1
+    items[(current + delta + items.length) % items.length]?.focus()
+  }
+
+  return (
+    <div
+      className="cs-picker-popover cs-track-add-menu"
+      ref={menuRef}
+      style={style}
+      role="menu"
+      aria-label={t('pg.strips.addTrack')}
+      onKeyDown={moveFocus}
+    >
+      {canAddPath && (
+        <>
+          <button
+            className="cs-picker-item"
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            onClick={addPath}
+          >
+            <span className="cs-picker-label">
+              {t('pg.characterPath.addClip')}
+            </span>
+          </button>
+          {!unreadable && (
+            <div
+              className="cs-picker-separator"
+              role="separator"
+              aria-hidden="true"
+            />
+          )}
+        </>
+      )}
+      {canAddBone && (
+        <button
+          className="cs-picker-item"
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          disabled={unreadable}
+          onClick={() => addTrack('bone')}
+        >
+          <span className="cs-picker-label">{t('pg.strips.addBoneTrack')}</span>
+        </button>
+      )}
+      <button
+        className="cs-picker-item"
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        disabled={unreadable}
+        onClick={() => addTrack('object')}
+      >
+        <span className="cs-picker-label">{t('pg.strips.addObjectTrack')}</span>
+      </button>
+    </div>
+  )
+}
+
 function AddAnimationTrackControl({
   object,
   canAddBone,
+  canAddPath,
+  supportsOrientation,
 }: {
   object: AnimationTracksObject
   canAddBone: boolean
+  canAddPath: boolean
+  supportsOrientation: boolean
 }) {
   const t = useT()
   const portalLayer = useContext(PortalContext)
@@ -97,10 +208,11 @@ function AddAnimationTrackControl({
   const unreadable = state.kind === 'invalid'
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const menuGuard = useRef<(() => boolean) | null>(null)
+  const [pathDialogOpen, setPathDialogOpen] = useState(false)
   const [position, setPosition] = useState<{top: number; left: number} | null>(
     null,
   )
-  const menuGuard = useRef<(() => boolean) | null>(null)
   const open = position !== null && !readOnly
 
   const closeMenu = useCallback((restoreFocus = false) => {
@@ -108,6 +220,7 @@ function AddAnimationTrackControl({
     setPosition(null)
     if (restoreFocus) triggerRef.current?.focus()
   }, [])
+
   useCancelUserEdit(editing, closeMenu)
 
   const openMenu = (trigger: HTMLButtonElement) => {
@@ -116,11 +229,13 @@ function AddAnimationTrackControl({
     triggerRef.current = trigger
     const rect = trigger.getBoundingClientRect()
     if (!rect) return
-    const menuWidth = 156
-    const menuHeight = canAddBone ? 64 : 32
+    const menuWidth = 188
+    const itemCount = Number(canAddPath) + Number(canAddBone) + 1
+    const separators = canAddPath && unreadable ? 0 : canAddPath ? 9 : 0
+    const menuHeight = 8 + itemCount * 28 + separators
     const left = Math.max(
       6,
-      Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 6),
+      Math.min(rect.left, window.innerWidth - menuWidth - 6),
     )
     const below = rect.bottom + 4
     const top =
@@ -129,13 +244,6 @@ function AddAnimationTrackControl({
         : Math.max(6, rect.top - menuHeight - 4)
     setPosition({top, left})
   }
-
-  useEffect(() => {
-    if (!open) return
-    menuRef.current
-      ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
-      ?.focus({preventScroll: true})
-  }, [open, closeMenu])
 
   useEffect(() => {
     if (!open) return
@@ -166,26 +274,12 @@ function AddAnimationTrackControl({
       window.removeEventListener('resize', onViewportChange)
       window.removeEventListener('scroll', onViewportChange, true)
     }
-  }, [open])
+  }, [open, closeMenu])
 
-  const addTrack = (kind: AnimationTrackKind) => {
+  const runGuarded = (action: () => void) => {
     if (!menuGuard.current?.()) return
     closeMenu()
-    addAnimationTrack(object, kind)
-  }
-
-  const moveMenuFocus = (event: React.KeyboardEvent) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    const items = Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitem"]:not(:disabled)',
-      ) ?? [],
-    )
-    if (!items.length) return
-    event.preventDefault()
-    const current = items.indexOf(document.activeElement as HTMLButtonElement)
-    const delta = event.key === 'ArrowDown' ? 1 : -1
-    items[(current + delta + items.length) % items.length]?.focus()
+    action()
   }
 
   return (
@@ -208,41 +302,34 @@ function AddAnimationTrackControl({
       </SequenceRowIconButton>
       {open &&
         createPortal(
-          <div
-            className="cs-strip-row-add-track-menu"
-            ref={menuRef}
+          <TrackAddMenuContents
+            canAddBone={canAddBone}
+            canAddPath={canAddPath}
+            unreadable={unreadable}
+            menuRef={menuRef}
             style={{
+              position: 'fixed',
               top: position.top,
               left: position.left,
               zIndex: getUiConfig().zIndexBase + 1000,
             }}
-            role="menu"
-            aria-label={t('pg.strips.addTrack')}
-            onClick={(event) => event.stopPropagation()}
-            onDoubleClick={(event) => event.stopPropagation()}
-            onKeyDown={moveMenuFocus}
-          >
-            {canAddBone && (
-              <button
-                className="cs-strip-row-add-track-menu-item"
-                type="button"
-                role="menuitem"
-                onClick={() => addTrack('bone')}
-              >
-                {t('pg.strips.addBoneTrack')}
-              </button>
-            )}
-            <button
-              className="cs-strip-row-add-track-menu-item"
-              type="button"
-              role="menuitem"
-              onClick={() => addTrack('object')}
-            >
-              {t('pg.strips.addObjectTrack')}
-            </button>
-          </div>,
+            close={closeMenu}
+            addTrack={(kind) => {
+              if (!unreadable) {
+                runGuarded(() => addAnimationTrack(object, kind))
+              }
+            }}
+            addPath={() => runGuarded(() => setPathDialogOpen(true))}
+          />,
           portalLayer ?? getUiConfig().portalContainer ?? document.body,
         )}
+      {canAddPath && pathDialogOpen && !readOnly && (
+        <CharacterPathClipDialog
+          object={object as unknown as CharacterPathTrackObject}
+          supportsOrientation={supportsOrientation}
+          onClose={() => setPathDialogOpen(false)}
+        />
+      )}
     </>
   )
 }
@@ -250,9 +337,13 @@ function AddAnimationTrackControl({
 export function AnimationStripObjectActions({
   object,
   canAddBone,
+  canAddPath = false,
+  supportsOrientation = false,
 }: {
   object: AnimationTracksObject
   canAddBone: boolean
+  canAddPath?: boolean
+  supportsOrientation?: boolean
 }) {
   return (
     <div
@@ -260,7 +351,12 @@ export function AnimationStripObjectActions({
       onClick={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      <AddAnimationTrackControl object={object} canAddBone={canAddBone} />
+      <AddAnimationTrackControl
+        object={object}
+        canAddBone={canAddBone}
+        canAddPath={canAddPath}
+        supportsOrientation={supportsOrientation}
+      />
     </div>
   )
 }

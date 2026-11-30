@@ -33,11 +33,9 @@ import {
   AnimationMixer,
   Box3,
   BoxGeometry,
-  Euler,
   Group,
   Mesh,
   MeshBasicMaterial,
-  Quaternion,
   Raycaster,
   Vector3,
 } from 'three'
@@ -65,7 +63,8 @@ import {parseAnimationTracks} from './animationStrips/model'
 import {useAnimationStrips} from './animationStrips/useAnimationStrips'
 import {
   characterPathPropConfig,
-  evaluateCharacterPath,
+  characterPathOrientationProp,
+  evaluateCharacterPathAt,
   registerCharacterPathBindingValidator,
 } from './characterPaths'
 import {computeDropPoint} from './dropPoint'
@@ -83,6 +82,7 @@ import {
   posePropConfigShape,
   shouldApplyPoseDuringPlayback,
   shouldApplyPoseWhenIdle,
+  supportsHumanoidPoseProps,
 } from './placementPoseProps'
 import {PoseModeRig} from './poseMode/PoseModeRig'
 import {PoseModeBar} from './poseMode/PoseModeBar'
@@ -1461,6 +1461,10 @@ function PlacedModelCore({
     [materialSlots],
   )
   const poseProp = useMemo(() => posePropConfigShape(instance), [instance])
+  const humanoidPoseProps = useMemo(
+    () => supportsHumanoidPoseProps(instance),
+    [instance],
+  )
   const additionalProps = useMemo(() => {
     const modelEntryId =
       sourceType === 'library' ? entry.libraryEntryId : undefined
@@ -1472,6 +1476,7 @@ function PlacedModelCore({
       defaultPose: t.string('', {
         label: () => translate('pg.props.defaultPose'),
         editor: 'defaultPose',
+        hidden: !humanoidPoseProps,
       }),
       // 姿势 = 时间轴单属性(spec §6.1 + 2026-10-01 属性行化):值
       // JSON(lib 引用|custom 快照),面板显示为属性行,值区域走注册表
@@ -1482,10 +1487,17 @@ function PlacedModelCore({
         editor: 'pose',
       }),
       ...characterPathPropConfig,
+      characterPathOrient: characterPathOrientationProp(humanoidPoseProps),
       // 手势(2026-10-05):姿势的纯选择叠加层,左右手各一行;值是库手势
       // 引用(或 ''=无手势),应用只写本侧手指骨,可打帧(同姿势插值器)
-      gestureL: t.string('', gesturePropConfigShape('left').opts),
-      gestureR: t.string('', gesturePropConfigShape('right').opts),
+      gestureL: t.string('', {
+        ...gesturePropConfigShape('left').opts,
+        hidden: !humanoidPoseProps,
+      }),
+      gestureR: t.string('', {
+        ...gesturePropConfigShape('right').opts,
+        hidden: !humanoidPoseProps,
+      }),
       // 迁移过渡(spec §9):读取/清理旧值用,面板隐藏;下个大版本删 key
       poseOverride: t.string('', {
         label: () => translate('pg.props.poseOverride'),
@@ -1503,6 +1515,7 @@ function PlacedModelCore({
     entry.libraryEntryId,
     materialOverrides,
     poseProp,
+    humanoidPoseProps,
   ])
   const {scale, lift, modelScale} = useNormalizedModel(
     group,
@@ -1544,8 +1557,9 @@ function PlacedModelCore({
     entry.libraryEntryId,
     invalidate,
     entry.key,
+    humanoidPoseProps,
   )
-  const hasStripLayer = strips.state.kind !== 'legacy'
+  const hasSkeletalStripLayer = strips.hasLayer()
 
   // 主画面点选:和 App 里 Model 的 selectThingy 同款。放置模式下点击是
   // 确认落点,不选中、不拦截;点 gizmo 箭头穿透过来的误点也要吞掉。
@@ -1831,16 +1845,23 @@ function PlacedModelCore({
     return () => {
       cancelled = true
     }
-  }, [sheetObject, poseJson, gestureLJson, gestureRJson, invalidate])
+  }, [
+    sheetObject,
+    defaultPoseJson,
+    poseJson,
+    gestureLJson,
+    gestureRJson,
+    invalidate,
+  ])
 
   // 绑定路径前先检查动作是否自带前移/对象位置通道，避免路径和动作同时写位置。
   // 已绑定时也保留校验器，换片段后时间轴工具行会显示同一份冲突原因。
   useEffect(() => {
     if (!sheetObject) return
     return registerCharacterPathBindingValidator(sheetObject, ({orient}) =>
-      strips.pathConflict(orient, clip),
+      strips.pathConflict(humanoidPoseProps && orient, clip),
     )
-  }, [sheetObject, strips, clip])
+  }, [sheetObject, strips, clip, humanoidPoseProps])
 
   // 动画片段切换:0.2s 淡入淡出
   useEffect(() => {
@@ -1899,7 +1920,7 @@ function PlacedModelCore({
   // 旧的 action fadeOut 残余权重在停止后直接由 applyPose 覆盖,不必 stopAllAction。
   useEffect(() => {
     return onChange(sheet.sequence.pointer.playing, (playing) => {
-      if (playing || hasStripLayer) {
+      if (playing || hasSkeletalStripLayer) {
         invalidate()
       } else {
         applyPose(
@@ -1920,7 +1941,7 @@ function PlacedModelCore({
     defaultPoseBones,
     gestureLBones,
     gestureRBones,
-    hasStripLayer,
+    hasSkeletalStripLayer,
   ])
   // pose 数据变化且当前未播放时立即应用,覆盖 pose 值切换与撤销/重做路径。
   // poseModeActive 进 deps:姿势模式期间不抢骨骼(IK 骨架每帧重解算,应用了
@@ -1928,17 +1949,13 @@ function PlacedModelCore({
   // 修「会话期间值被弹框/撤销/同步改掉,Esc 后模型停在旧姿势、再点同值因
   // 值没变不重刷而永久卡死」的脱节。
   useEffect(() => {
-    if (hasStripLayer) {
-      invalidate()
+    const playing = val(sheet.sequence.pointer.playing)
+    if (
+      !shouldApplyPoseWhenIdle(playing, poseModeActive, hasSkeletalStripLayer)
+    ) {
+      if (hasSkeletalStripLayer) invalidate()
       return
     }
-    if (
-      !shouldApplyPoseWhenIdle(
-        val(sheet.sequence.pointer.playing),
-        poseModeActive,
-      )
-    )
-      return
     applyPose(instance, poseBones ?? defaultPoseBones ?? bindPoseRef.current)
     // 手势叠加层:姿势层整写之后,只补本侧手指骨(顺序不能反)
     if (gestureLBones) applyPose(instance, gestureLBones)
@@ -1953,7 +1970,7 @@ function PlacedModelCore({
     invalidate,
     sheet,
     poseModeActive,
-    hasStripLayer,
+    hasSkeletalStripLayer,
   ])
   useFrame((_, delta) => {
     if (!sheetObject) return
@@ -1973,8 +1990,25 @@ function PlacedModelCore({
       group.rotation.set(baseRotation.x, baseRotation.y, baseRotation.z)
       group.scale.set(baseScale.x, baseScale.y, baseScale.z)
       const objectValues = strips.sampleObjectAt(timeMs, exportTime !== null)
-      const pathBound = Boolean(values.characterPathId)
-      const pathOwnsRotation = pathBound && (values.characterPathOrient ?? true)
+      const baseForward = new Vector3(0, 0, 1).applyQuaternion(group.quaternion)
+      const path = evaluateCharacterPathAt(
+        sheetObject.sheet,
+        values,
+        timeMs,
+        Math.hypot(baseForward.x, baseForward.z) > 1e-6
+          ? {x: baseForward.x, z: baseForward.z}
+          : undefined,
+        humanoidPoseProps,
+      )
+      const missingLegacyPath =
+        path.status === 'missing' && path.clipId === undefined
+      const pathBound = path.status === 'active' || missingLegacyPath
+      const pathOwnsRotation =
+        path.status === 'active'
+          ? path.orient
+          : missingLegacyPath &&
+            humanoidPoseProps &&
+            (values.characterPathOrient ?? true)
       if (objectValues?.position && !pathBound) {
         group.position.set(
           objectValues.position.x,
@@ -1997,18 +2031,6 @@ function PlacedModelCore({
           objectValues.scale.z,
         )
       }
-      const baseForward = new Vector3(0, 0, 1).applyQuaternion(
-        new Quaternion().setFromEuler(
-          new Euler(baseRotation.x, baseRotation.y, baseRotation.z),
-        ),
-      )
-      const path = evaluateCharacterPath(
-        sheetObject.sheet,
-        values,
-        Math.hypot(baseForward.x, baseForward.z) > 1e-6
-          ? {x: baseForward.x, z: baseForward.z}
-          : undefined,
-      )
       if (path.status === 'active') {
         group.position.copy(path.position)
         if (path.yaw !== undefined) {

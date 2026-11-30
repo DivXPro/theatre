@@ -30,6 +30,7 @@ const domainOwnedProps = new Set([
   'gestureR',
   'animation',
   'animationTracks',
+  'characterPathClips',
   'materialOverrides',
   'aimTarget',
   'pathKey',

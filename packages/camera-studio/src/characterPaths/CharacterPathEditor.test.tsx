@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
+import {PortalContext} from '@dreamerbird/studio/camera-studio'
 import '../i18n'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -9,73 +10,68 @@ jest.mock('@dreamerbird/react', () => ({
   useVal: (value: unknown) => value,
 }))
 
-jest.mock('@dreamerbird/studio/uiComponents/Popover/usePopover', () => ({
-  __esModule: true,
-  default: () => ({
-    isOpen: false,
-    toggle: () => {},
-    close: () => {},
-    node: null,
-  }),
-}))
-
 jest.mock('../CameraPath', () => ({
   pathObjectName: (key: string) => key,
 }))
 
+const mockCommit = jest.fn()
+const mockEvaluate = jest.fn()
 jest.mock('./index', () => ({
   CHARACTER_PATH_EDITOR: 'characterPathBinding',
-  evaluateCharacterPath: () => ({
-    status: 'active',
-    pathId: 'Pos Path: id',
-    pathKey: 'Pos Path',
-    progress: 50,
-    distance: 2.5,
-    totalLength: 5,
-  }),
-  readCharacterPathChoices: () => [],
-  setCharacterPathBinding: jest.fn(),
+  evaluateCharacterPath: () => mockEvaluate(),
+  readScenePaths: () => [{pathKey: 'Replacement Path'}],
+  readCharacterPathChoices: () => [{pathKey: 'Replacement Path'}],
+  setCharacterPathBinding: (...args: unknown[]) => mockCommit(...args),
 }))
 
-test('shows the repair controls and keeps a rejected binding open', async () => {
-  const {CharacterPathBindingForm} =
+test('selects a replacement directly and keeps a rejected binding open', async () => {
+  const {CharacterPathEditor} =
     require('./CharacterPathEditor') as typeof import('./CharacterPathEditor')
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  const commit = jest.fn(() => ({
-    ok: false as const,
+  mockEvaluate.mockReturnValue({
+    status: 'missing',
+    pathId: 'Deleted Path: id',
+    pathKey: 'Deleted Path',
+  })
+  mockCommit.mockReturnValue({
+    ok: false,
     message: 'Walk strip uses root motion',
-  }))
+  })
+  const character = {
+    address: {objectKey: 'Character'},
+    props: {},
+    sheet: {},
+    value: {},
+  }
   try {
     await act(async () => {
       root.render(
-        <CharacterPathBindingForm
-          choices={[{pathKey: 'Replacement Path'}]}
-          evaluation={{status: 'missing', pathId: 'Deleted Path: id'}}
-          orient
-          commit={commit}
-          close={() => {
-            throw new Error('A rejected binding must leave the form open')
-          }}
-        />,
+        <PortalContext.Provider value={host}>
+          <CharacterPathEditor
+            {...({
+              editingTools: {type: 'Default'},
+              obj: {address: character.address, publicApi: character},
+              propConfig: {},
+              value: '',
+            } as any)}
+          />
+        </PortalContext.Provider>,
       )
     })
-    expect(host.textContent).toContain('The bound path is missing')
-    const select = host.querySelector('select')!
-    await act(async () => {
-      select.value = 'Replacement Path'
-      select.dispatchEvent(new Event('change', {bubbles: true}))
-    })
-    const buttons = [...host.querySelectorAll('button')]
-    expect(buttons.some((button) => button.textContent === 'Unbind')).toBe(true)
-    const confirm = buttons.find(
-      (button) => button.textContent === 'Confirm binding',
-    )!
-    await act(async () => confirm.click())
-    expect(commit).toHaveBeenCalledWith({
+    await act(async () => host.querySelector('button')?.click())
+    const menu = host.querySelector('[role=menu]')!
+    expect(menu.textContent).toContain('The bound path is missing')
+    expect(menu.textContent).toContain('Unbind')
+    expect(menu.textContent).not.toContain('Orient along path')
+    expect(menu.querySelector('select')).toBeNull()
+    const replacement = [
+      ...menu.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent?.includes('Replacement Path'))!
+    await act(async () => replacement.click())
+    expect(mockCommit).toHaveBeenCalledWith(character, {
       pathKey: 'Replacement Path',
-      orient: true,
     })
     expect(host.querySelector('[role=alert]')?.textContent).toBe(
       'Walk strip uses root motion',
@@ -92,6 +88,14 @@ test('shows only the path binding control in the detail panel', async () => {
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
+  mockEvaluate.mockReturnValue({
+    status: 'active',
+    pathId: 'Pos Path: id',
+    pathKey: 'Pos Path',
+    progress: 50,
+    distance: 2.5,
+    totalLength: 5,
+  })
   const character = {
     address: {objectKey: 'Character'},
     props: {characterPathOrient: true},
@@ -112,7 +116,7 @@ test('shows only the path binding control in the detail panel', async () => {
       )
     })
     expect(host.querySelector('input')).toBeNull()
-    expect(host.textContent).toContain('Bound · Heading')
+    expect(host.textContent).toContain('Pos Path')
     expect(host.textContent).not.toContain('2.50')
     expect(host.textContent).not.toContain('5.00')
     expect(

@@ -1,258 +1,231 @@
-import React, {useCallback, useState} from 'react'
-import type {ISheetObject} from '@dreamerbird/core'
+import React from 'react'
+import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import type {PropTypeConfig_AllSimples} from '@dreamerbird/core/camera-studio'
-import {usePrism, useVal} from '@dreamerbird/react'
+import {usePrism} from '@dreamerbird/react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {
+  getStudio,
   registerCustomPropEditor,
   unregisterCustomPropEditor,
   type ISimplePropEditorReactProps,
-  usePopover,
   revealAdditionalSequenceRows,
 } from '@dreamerbird/studio/camera-studio'
 import {pathObjectName} from '../CameraPath'
-import {
-  useCancelUserEdit,
-  useProjectReadOnly,
-  useProjectUserEditing,
-} from '../projectUserEditing'
-import type {PathEntry} from '../pathRegistry'
+import {PickerMenu} from '../PickerMenu'
+import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {
   CHARACTER_PATH_EDITOR,
+  CHARACTER_PATH_ORIENTATION_EDITOR,
   evaluateCharacterPath,
   readCharacterPathChoices,
+  readScenePaths,
   setCharacterPathBinding,
 } from './index'
-import type {
-  characterPathPropConfig,
-  CharacterPathBinding,
-  CharacterPathEvaluation,
-} from './index'
+import {parseCharacterPathTimeline} from './timeline'
+import type {characterPathPropConfig} from './index'
 
-type CharacterPathBindingFormProps = {
-  choices: PathEntry[]
-  evaluation: CharacterPathEvaluation
-  orient: boolean
-  style?: React.CSSProperties
-  commit: (
-    binding: CharacterPathBinding,
-  ) => ReturnType<typeof setCharacterPathBinding>
-  close: () => void
-}
+type CharacterPathObject = ISheetObject<typeof characterPathPropConfig>
+type EditorProps = ISimplePropEditorReactProps<PropTypeConfig_AllSimples>
 
-export const CharacterPathBindingForm = React.forwardRef<
-  HTMLFormElement,
-  CharacterPathBindingFormProps
->(function CharacterPathBindingForm(
-  {choices, evaluation, orient, commit, close, style},
-  ref,
-) {
-  const t = useT()
-  const [pathKey, setPathKey] = useState(
-    evaluation.status === 'active' ? evaluation.pathKey : '',
-  )
-  const [draftOrient, setDraftOrient] = useState(orient)
-  const [error, setError] = useState('')
-  const canBind = choices.some((entry) => entry.pathKey === pathKey)
-
-  const submit = (key: string) => {
-    const result = commit({pathKey: key, orient: draftOrient})
-    if (result.ok) close()
-    else setError(result.message)
-  }
-  return (
-    <form
-      ref={ref}
-      aria-label={t('pg.characterPath.settings')}
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (canBind) submit(pathKey)
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.stopPropagation()
-          close()
-        }
-      }}
-      className="cs-character-path-popup"
-      style={style}
-    >
-      {evaluation.status === 'missing' && (
-        <div>{t('pg.characterPath.missing')}</div>
-      )}
-      {evaluation.status === 'active' && (
-        <div>
-          {orient
-            ? t('pg.characterPath.positionAndRotation')
-            : t('pg.characterPath.position')}
-        </div>
-      )}
-      {choices.length > 0 ? (
-        <label className="cs-character-path-field">
-          {t('pg.characterPath.path')}
-          <select
-            autoFocus
-            value={canBind ? pathKey : ''}
-            onChange={(event) => {
-              setPathKey(event.currentTarget.value)
-              setError('')
-            }}
-          >
-            <option value="" disabled>
-              {t('pg.characterPath.choose')}
-            </option>
-            {choices.map(({pathKey: key}) => (
-              <option key={key} value={key}>
-                {pathObjectName(key)}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <div>{t('pg.characterPath.empty')}</div>
-      )}
-      <label>
-        <input
-          type="checkbox"
-          checked={draftOrient}
-          onChange={(event) => {
-            setDraftOrient(event.currentTarget.checked)
-            setError('')
-          }}
-        />
-        {t('pg.characterPath.orient')}
-      </label>
-      {error && <div role="alert">{error}</div>}
-      <div style={{display: 'flex', flexWrap: 'wrap', gap: 6}}>
-        <button type="submit" disabled={!canBind}>
-          {t('pg.characterPath.confirm')}
-        </button>
-        {evaluation.status !== 'unbound' && (
-          <button type="button" onClick={() => submit('')}>
-            {t('pg.characterPath.unbind')}
-          </button>
-        )}
-        <button type="button" onClick={close}>
-          {t('pg.characterPath.cancel')}
-        </button>
-      </div>
-    </form>
-  )
-})
-
-function CharacterPathRow({
-  character,
+export function CharacterPathPicker({
+  sheet,
+  projectId,
+  label,
+  placeholder,
+  pathKey,
+  allowUnbind,
+  missing,
+  disabled,
+  onPick,
 }: {
-  character: ISheetObject<typeof characterPathPropConfig>
+  sheet: ISheet
+  projectId?: CharacterPathObject['address']['projectId']
+  label: string
+  placeholder: string
+  pathKey?: string
+  allowUnbind?: boolean
+  missing?: boolean
+  disabled?: boolean
+  onPick: (key: string) => string | void
 }) {
   const t = useT()
-  const editing = useProjectUserEditing(character.address?.projectId)
-  const readOnly = useProjectReadOnly(editing)
-  const evaluation = usePrism(
-    () => evaluateCharacterPath(character.sheet, character.value),
-    [character],
+  const {paths, usable} = usePrism(
+    () => ({
+      paths: readScenePaths(sheet),
+      usable: new Set(
+        readCharacterPathChoices(sheet).map((entry) => entry.pathKey),
+      ),
+    }),
+    [sheet],
   )
-  const orient = useVal(character.props.characterPathOrient)
-  const popover = usePopover(
-    {debugName: 'CharacterPathEditor', closeWhenPointerIsDistant: false},
-    () => (
-      <BindingPopover
-        character={character}
-        evaluation={evaluation}
-        orient={orient}
-        close={() => popover.close('binding finished')}
-      />
-    ),
-  )
-  const close = useCallback(
-    () => popover.close('project locked'),
-    [popover.close],
-  )
-  useCancelUserEdit(editing, close)
-  const caption =
-    evaluation.status === 'active'
-      ? `${t('pg.characterPath.bound')} · ${
-          orient
-            ? t('pg.characterPath.heading')
-            : t('pg.characterPath.fixedHeading')
-        }`
-      : evaluation.status === 'missing'
-        ? t('pg.characterPath.repair')
-        : t('pg.characterPath.bind')
+  const options = paths.map(({pathKey: key}) => ({
+    key,
+    label: pathObjectName(key),
+    disabled: !usable.has(key),
+    hint: usable.has(key) ? undefined : t('pg.characterPath.clipMissing'),
+  }))
+  if (pathKey && !paths.some((entry) => entry.pathKey === pathKey)) {
+    options.unshift({
+      key: pathKey,
+      label: pathObjectName(pathKey),
+      disabled: true,
+      hint: t('pg.characterPath.clipMissing'),
+    })
+  }
   return (
-    <div className="cs-character-path-control">
-      <button
-        type="button"
-        aria-label={
-          evaluation.status === 'active'
-            ? t('pg.characterPath.settings')
-            : caption
-        }
-        aria-expanded={popover.isOpen}
-        title={
-          evaluation.status === 'active'
-            ? pathObjectName(evaluation.pathKey)
-            : caption
-        }
-        disabled={readOnly}
-        onClick={(event) => {
-          if (!editing.readOnly) popover.toggle(event, event.currentTarget)
-        }}
-        className="cs-character-path-trigger"
-      >
-        {caption}
-      </button>
-      {!readOnly && popover.node}
-    </div>
+    <PickerMenu
+      label={label}
+      value={pathKey ? pathObjectName(pathKey) : placeholder}
+      current={missing && usable.has(pathKey ?? '') ? undefined : pathKey}
+      options={options}
+      action={
+        allowUnbind ? {key: '', label: t('pg.characterPath.unbind')} : undefined
+      }
+      message={
+        missing
+          ? t('pg.characterPath.missing')
+          : usable.size === 0
+            ? t('pg.characterPath.empty')
+            : undefined
+      }
+      disabled={disabled}
+      projectId={projectId}
+      onPick={onPick}
+    />
   )
 }
 
-const BindingPopover = React.forwardRef<
-  HTMLFormElement,
-  {
-    character: ISheetObject<typeof characterPathPropConfig>
-    evaluation: CharacterPathEvaluation
-    orient: boolean
-    close: () => void
-    style?: React.CSSProperties
-  }
->(function BindingPopover({character, evaluation, orient, close, style}, ref) {
-  const {sheet} = character
-  const editing = useProjectUserEditing(character.address?.projectId)
-  const [canCommit] = useState(() => editing.guard())
-  const choices = usePrism(() => readCharacterPathChoices(sheet), [sheet])
-  return (
-    <CharacterPathBindingForm
-      ref={ref}
-      style={style}
-      choices={choices}
-      evaluation={evaluation}
-      orient={orient}
-      commit={(binding) => {
-        if (!canCommit()) return {ok: false, message: ''}
-        const result = setCharacterPathBinding(character, binding)
-        if (result.ok && binding.pathKey) {
-          revealAdditionalSequenceRows(character as unknown as ISheetObject)
+function CharacterPathRow({character}: {character: CharacterPathObject}) {
+  const t = useT()
+  const projectId = character.address?.projectId
+  const editing = useProjectUserEditing(projectId)
+  const readOnly = useProjectReadOnly(editing)
+  const {evaluation, hasClips} = usePrism(
+    () => ({
+      evaluation: evaluateCharacterPath(character.sheet, character.value),
+      hasClips:
+        parseCharacterPathTimeline(character.value.characterPathClips).kind ===
+        'clips',
+    }),
+    [character],
+  )
+  if (hasClips) {
+    return (
+      <button
+        type="button"
+        className="cs-picker-trigger"
+        onClick={() =>
+          revealAdditionalSequenceRows(character as ISheetObject<any>)
         }
-        return result
+      >
+        {t('pg.characterPath.track')}
+      </button>
+    )
+  }
+  const bound = evaluation.status !== 'unbound'
+  const missing = evaluation.status === 'missing'
+  const placeholder = t(
+    missing ? 'pg.characterPath.repair' : 'pg.characterPath.bind',
+  )
+  return (
+    <CharacterPathPicker
+      sheet={character.sheet}
+      projectId={projectId}
+      label={bound ? t('pg.characterPath.settings') : placeholder}
+      placeholder={placeholder}
+      pathKey={bound ? evaluation.pathKey : undefined}
+      allowUnbind={bound}
+      missing={missing}
+      disabled={readOnly}
+      onPick={(pathKey) => {
+        if (evaluation.status === 'active' && pathKey === evaluation.pathKey)
+          return
+        const result = setCharacterPathBinding(character, {pathKey})
+        if (!result.ok) return result.message
+        if (pathKey) {
+          revealAdditionalSequenceRows(character as ISheetObject<any>)
+        }
       }}
-      close={close}
     />
   )
-})
+}
 
-export function CharacterPathEditor(
-  props: ISimplePropEditorReactProps<PropTypeConfig_AllSimples>,
-) {
+export function CharacterPathOrientationPicker({
+  label,
+  value,
+  allowInheritance,
+  projectId,
+  disabled,
+  onPick,
+}: {
+  label: string
+  value: boolean | null
+  allowInheritance?: boolean
+  projectId?: CharacterPathObject['address']['projectId']
+  disabled?: boolean
+  onPick: (value: boolean | null) => void
+}) {
+  const t = useT()
+  const options = [
+    {key: 'follow', label: t('pg.characterPath.orient')},
+    {key: 'model', label: t('pg.characterPath.useModelRotation')},
+  ]
+  if (allowInheritance) {
+    options.unshift({
+      key: 'inherit',
+      label: t('pg.characterPath.inheritOrientation'),
+    })
+  }
+  const current = value === null ? 'inherit' : value ? 'follow' : 'model'
+  return (
+    <PickerMenu
+      label={label}
+      value={options.find((option) => option.key === current)?.label ?? label}
+      current={current}
+      options={options}
+      projectId={projectId}
+      disabled={disabled}
+      onPick={(key) => {
+        if (key !== current) onPick(key === 'inherit' ? null : key === 'follow')
+      }}
+    />
+  )
+}
+
+function CharacterPathOrientationEditor({obj, value}: EditorProps) {
+  const t = useT()
+  const object = obj?.publicApi
+  const projectId = object?.address.projectId
+  const readOnly = useProjectReadOnly(useProjectUserEditing(projectId))
+  if (!object) return null
+  return (
+    <CharacterPathOrientationPicker
+      label={t('pg.characterPath.defaultOrientation')}
+      value={value === true}
+      projectId={projectId}
+      disabled={readOnly}
+      onPick={(value) => {
+        if (value === null) return
+        const address = {...object.address, pathToProp: ['characterPathOrient']}
+        getStudio()?.transaction(({stateEditors}) => {
+          const editors = stateEditors.coreByProject.historic.sheetsById
+          editors.sequence.setPrimitivePropAsStatic({...address, value})
+          editors.staticOverrides.byObject.setValueOfPrimitiveProp({
+            ...address,
+            value,
+          })
+        })
+      }}
+    />
+  )
+}
+
+export function CharacterPathEditor(props: EditorProps) {
   if (!props.obj || !('type' in props.editingTools)) return <></>
   return (
     <CharacterPathRow
       key={props.obj.address.objectKey}
-      character={
-        props.obj.publicApi as unknown as ISheetObject<
-          typeof characterPathPropConfig
-        >
-      }
+      character={props.obj.publicApi as unknown as CharacterPathObject}
     />
   )
 }
@@ -262,8 +235,15 @@ let mountedScenes = 0
 export function registerCharacterPathEditor(): () => void {
   if (mountedScenes++ === 0) {
     registerCustomPropEditor(CHARACTER_PATH_EDITOR, CharacterPathEditor)
+    registerCustomPropEditor(
+      CHARACTER_PATH_ORIENTATION_EDITOR,
+      CharacterPathOrientationEditor,
+    )
   }
   return () => {
-    if (--mountedScenes === 0) unregisterCustomPropEditor(CHARACTER_PATH_EDITOR)
+    if (--mountedScenes === 0) {
+      unregisterCustomPropEditor(CHARACTER_PATH_EDITOR)
+      unregisterCustomPropEditor(CHARACTER_PATH_ORIENTATION_EDITOR)
+    }
   }
 }

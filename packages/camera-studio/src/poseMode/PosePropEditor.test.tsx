@@ -8,7 +8,9 @@ import theatre, {getProject, types} from '@dreamerbird/core'
 import {getCoreTicker} from '@dreamerbird/core/coreTicker'
 import {globals} from '@dreamerbird/core/globals'
 import {privateAPI} from '@dreamerbird/core/privateAPIs'
+import {PortalContext} from '@dreamerbird/studio/camera-studio'
 import {Bone, Group} from 'three'
+import {IDBFactory} from 'fake-indexeddb'
 import {clearPoseSession, getPoseSession} from './poseSession'
 import {writePoseKeyframe} from './poseTrack'
 import {TextDecoder, TextEncoder} from 'util'
@@ -16,6 +18,7 @@ import {TextDecoder, TextEncoder} from 'util'
 Object.assign(globalThis, {
   TextDecoder,
   TextEncoder,
+  indexedDB: new IDBFactory(),
   IS_REACT_ACT_ENVIRONMENT: true,
 })
 require('@dreamerbird/studio')
@@ -129,5 +132,71 @@ test('scene row opens the scene rig and tracks held coverage separately from the
     act(() => root.unmount())
     clearPoseSession()
     jest.dontMock('../PlacementManager')
+  }
+})
+
+test('default pose row has no edit-default action', async () => {
+  const {DefaultPosePropEditor} =
+    require('./PosePropEditor') as typeof import('./PosePropEditor')
+  const project = getProject('pose-default-prop-editor', {
+    state: {
+      definitionVersion: globals.currentProjectStateDefinitionVersion,
+      sheetsById: {
+        Scene: {
+          staticOverrides: {byObject: {}},
+          sequence: {
+            type: 'PositionalSequence',
+            length: 10,
+            subUnitsPerUnit: 30,
+            tracksByObject: {},
+          },
+        },
+      },
+    } as never,
+  })
+  getCoreTicker().tick()
+  await project.ready
+  const sheet = project.sheet('Scene')
+  const object = sheet.object('Character', {
+    defaultPose: types.string(''),
+  })
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const tools = {type: 'Default'} as unknown as React.ComponentProps<
+    typeof DefaultPosePropEditor
+  >['editingTools']
+  try {
+    act(() =>
+      root.render(
+        <PortalContext.Provider value={container}>
+          <DefaultPosePropEditor
+            obj={privateAPI(object)}
+            value=""
+            propConfig={types.string('')}
+            editingTools={tools}
+          />
+        </PortalContext.Provider>,
+      ),
+    )
+    expect(container.textContent).not.toContain('编辑默认')
+    expect(container.textContent).not.toContain('Edit default')
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-haspopup=dialog]',
+    )!
+    expect(trigger.className).toContain('cs-picker-trigger')
+    await act(async () => trigger.click())
+    const picker = document.querySelector('[data-testid=PosePickerFrame]')
+    expect(picker).not.toBeNull()
+    expect(document.querySelector('[role=menu]')).toBeNull()
+    await act(async () => {
+      picker?.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}),
+      )
+    })
+    expect(document.querySelector('[data-testid=PosePickerFrame]')).toBeNull()
+  } finally {
+    act(() => root.unmount())
+    container.remove()
   }
 })

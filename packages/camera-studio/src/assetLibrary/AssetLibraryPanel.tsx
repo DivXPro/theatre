@@ -8,6 +8,7 @@
  * 自动接管(同 TopToolbar 的策略)。
  */
 import React, {useCallback, useEffect, useRef, useState} from 'react'
+import {Cube} from '@phosphor-icons/react'
 import type {ProjectId} from '@dreamerbird/core'
 import {DetailPanelButton} from '@dreamerbird/studio/camera-studio'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -16,6 +17,7 @@ import {countLibraryEntryUsage} from '../PlacementManager'
 import {PATH_PRESETS} from '../pathPresets'
 import type {PathPreset} from '../pathPresets'
 import {PathPresetThumb} from '../PathPresetThumb'
+import {poseEntryName} from '../poseNames'
 import {
   useCancelUserEdit,
   useProjectReadOnly,
@@ -33,9 +35,11 @@ import {
   modelGroupOrder,
   modelPickerEntries,
 } from './modelPickerEntries'
+import {modelDisplayName, modelSourceName} from './modelNames'
 import {getUiConfig} from '../uiConfig'
 
 export type AssetKind = 'model' | 'pose' | 'animation' | 'path'
+type ModelGroup = (typeof modelGroupOrder)[number]
 
 /** 框体标题:一个组件四个实例,按类型各显各的(key 见 ./i18n) */
 const KIND_TITLE_KEYS: Record<AssetKind, string> = {
@@ -97,6 +101,176 @@ const CloseIcon = () => (
     />
   </svg>
 )
+
+const BackIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+    <path
+      d="m10 3-5 5 5 5"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
+
+const SearchIcon = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+    <circle cx="7" cy="7" r="4" stroke="currentColor" strokeWidth="1.25" />
+    <path
+      d="m10 10 3 3"
+      stroke="currentColor"
+      strokeWidth="1.25"
+      strokeLinecap="round"
+    />
+  </svg>
+)
+
+const ChevronRightIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="12"
+    height="12"
+    viewBox="0 0 12 12"
+    fill="none"
+  >
+    <path
+      d="m4.5 2.5 3.5 3.5-3.5 3.5"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
+
+function KindIcon({kind}: {kind: 'model' | 'pose'}) {
+  if (kind === 'model') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      >
+        <path
+          d="M2.4 4.2A1.2 1.2 0 0 1 3.6 3h3l1.2 1.5h4.6a1.2 1.2 0 0 1 1.2 1.2v5.9a1.2 1.2 0 0 1-1.2 1.2H3.6a1.2 1.2 0 0 1-1.2-1.2V4.2Z"
+          strokeLinejoin="round"
+        />
+        <path d="M8 7v4M6 9h4" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    >
+      <circle cx="8" cy="3.2" r="1.8" />
+      <path
+        d="M8 5.2v4.2M8 6.5 4.8 8.8M8 6.5l3.2 2.3M8 9.4 5.6 13M8 9.4l2.5 3.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+function ModelGroupIcon({group}: {group: ModelGroup}) {
+  if (group === 'characters') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      >
+        <circle cx="8" cy="4" r="2.2" />
+        <path
+          d="M8 6.4v4.1M8 7.3 5 9.2M8 7.3l3 1.9M8 10.5 6 14M8 10.5l2 3.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    )
+  }
+  if (group === 'buildings') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      >
+        <path d="M3 13.5h10M4 13.5V5l4-2 4 2v8.5M6.2 7.3h3.6M6.2 9.5h3.6M6.2 11.7h3.6" />
+      </svg>
+    )
+  }
+  if (group === 'buildingBlocks') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      >
+        <path d="M2.2 5.2h11.6v6.3H2.2V5.2ZM2.2 8.4h11.6M5.9 5.2v3.2M10.1 8.4v3.1" />
+      </svg>
+    )
+  }
+  if (group === 'sceneBlocks') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      >
+        <path d="m8 2 5 2.8v6.4L8 14l-5-2.8V4.8L8 2Z" strokeLinejoin="round" />
+        <path d="m3 4.8 5 2.8 5-2.8M8 7.6V14" />
+      </svg>
+    )
+  }
+  if (group === 'props') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      >
+        <path d="M5 3v6.5h6V3M4.3 9.5h7.4M5.3 9.5V13M10.7 9.5V13M6.2 6.2h3.6" />
+      </svg>
+    )
+  }
+  if (group === 'vehicles') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      >
+        <circle cx="4" cy="10.5" r="2" />
+        <circle cx="12" cy="10.5" r="2" />
+        <path d="m4 10.5 2-4.5h3l2 4.5H4ZM9 6l2.1.2 1.4 4.3M2.8 6.6h2" />
+      </svg>
+    )
+  }
+  if (group === 'nature') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      >
+        <path d="m8 2 3.2 4H9.5l2.8 3.6h-2.1L13 13H3l2.8-3.4H3.8L6.6 6H5L8 2ZM8 13v.9" />
+      </svg>
+    )
+  }
+  return <ImportIcon />
+}
 
 // ---------------------------------------------------------------------------
 
@@ -231,9 +405,11 @@ export function AssetLibraryPanel({
   const [busy, setBusy] = useState(false)
   const [animationQuery, setAnimationQuery] = useState('')
   const [animationPack, setAnimationPack] = useState('')
-  const [collapsedModelGroups, setCollapsedModelGroups] = useState<
-    Partial<Record<(typeof modelGroupOrder)[number], boolean>>
-  >({})
+  const [modelGroup, setModelGroup] = useState<ModelGroup | null>(null)
+  const [directoryQuery, setDirectoryQuery] = useState('')
+  const [modelQuery, setModelQuery] = useState('')
+  const [poseQuery, setPoseQuery] = useState('')
+  const [importError, setImportError] = useState(false)
   const [collapsedPacks, setCollapsedPacks] = useState<Set<string>>(
     () => new Set(),
   )
@@ -247,6 +423,7 @@ export function AssetLibraryPanel({
       setDraft(null)
       setBusy(false)
       setMenu(null)
+      setImportError(false)
     }, []),
   )
   // 缩略图懒加载抽到 useModelThumbUrl(注册制改造:宿主模型框体也用它)
@@ -291,6 +468,13 @@ export function AssetLibraryPanel({
         .catch((err) => console.warn('[assetLibrary] 设置骨架别名失败', err))
   }
 
+  const openImport = () => {
+    if (!canWrite || editing.readOnly || busy) return
+    setImportError(false)
+    fileSelection.current = editing.guard()
+    fileRef.current?.click()
+  }
+
   const onPickFiles = async (files: FileList | null) => {
     const canCommit = fileSelection.current
     fileSelection.current = null
@@ -301,6 +485,9 @@ export function AssetLibraryPanel({
       if (!mountedRef.current || !canCommit()) return
       setChoices(p.similar.map(() => 'reuse'))
       setDraft({plan: p, canCommit})
+    } catch (error) {
+      if (mountedRef.current && canCommit()) setImportError(true)
+      console.error('[assetLibrary] Import planning failed', error)
     } finally {
       if (mountedRef.current && canCommit()) setBusy(false)
     }
@@ -312,8 +499,29 @@ export function AssetLibraryPanel({
     try {
       const {plan} = draft
       await executeImport(plan, choices, getLibrary())
+      if (
+        kind === 'model' &&
+        mountedRef.current &&
+        draft.canCommit() &&
+        plan.items.some(
+          (item, index) =>
+            item.type === 'model' &&
+            !plan.similar.some(
+              (match, choice) =>
+                match.index === index && choices[choice] === 'reuse',
+            ),
+        )
+      ) {
+        setModelGroup('imported')
+        setModelQuery('')
+      }
       // 补缩略图:导入成功的 model 项逐个渲染
-      await backfillModelThumbnails(plan.items, getLibrary())
+      void backfillModelThumbnails(plan.items, getLibrary()).catch((error) => {
+        console.warn('[assetLibrary] Thumbnail generation failed', error)
+      })
+    } catch (error) {
+      if (mountedRef.current && draft.canCommit()) setImportError(true)
+      console.error('[assetLibrary] Import failed', error)
     } finally {
       if (mountedRef.current && draft.canCommit()) {
         setBusy(false)
@@ -356,31 +564,36 @@ export function AssetLibraryPanel({
 
   const renderModelCard = (entry: ModelEntry) => {
     const url = thumbUrl(entry)
+    const name = modelSourceName(entry.name)
+    const label = modelDisplayName(entry, t)
     return (
-      <div
-        className="cs-asset-card"
+      <button
+        type="button"
+        className="cs-asset-card cs-model-card"
         key={entry.id}
         data-placement-active={activeModelId === entry.id}
         data-disabled={disabled || readOnly}
+        aria-disabled={disabled || readOnly}
         onPointerDown={disabled || readOnly ? undefined : modelGesture(entry)}
+        onClick={(event) => {
+          if (event.detail === 0 && !disabled && !editing.readOnly)
+            onPlaceModel?.(entry)
+        }}
         onDragStart={(ev) => ev.preventDefault()}
         title={t('pg.lib.modelCardTitle')}
         onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
       >
-        {url ? (
-          <img
-            src={url}
-            alt={entry.name}
-            draggable={false}
-            style={{width: '100%', height: 64, objectFit: 'cover'}}
-          />
-        ) : (
-          <div className="cs-asset-thumb">📦</div>
-        )}
-        <div className="cs-asset-label" title={entry.name}>
-          {entry.name}
-        </div>
-      </div>
+        <span className="cs-picker-preview">
+          {url ? (
+            <img src={url} alt="" draggable={false} />
+          ) : (
+            <Cube size={38} weight="light" aria-hidden="true" />
+          )}
+        </span>
+        <span className="cs-picker-card-label" title={name}>
+          {label}
+        </span>
+      </button>
     )
   }
 
@@ -403,6 +616,7 @@ export function AssetLibraryPanel({
     const rigMismatch = filterRig ? entry.rig !== filterRig : false
     const cardDisabled =
       readOnly || disabled || applyDisabled || !onApply || rigMismatch
+    const url = entry.kind === 'pose' ? thumbUrl(entry) : undefined
     return (
       <div
         className="cs-asset-card"
@@ -417,7 +631,17 @@ export function AssetLibraryPanel({
         }
         onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
       >
-        <div className="cs-asset-thumb">{icon}</div>
+        {entry.kind === 'pose' ? (
+          <div className="cs-picker-preview">
+            {url ? (
+              <img src={url} alt="" draggable={false} />
+            ) : (
+              <KindIcon kind="pose" />
+            )}
+          </div>
+        ) : (
+          <div className="cs-asset-thumb">{icon}</div>
+        )}
         {/* 纯查看器模式隐藏改名入口(与导入/删除同套 canWrite 判别,
             终审 M-6):标签仍是纯展示,点击不再弹 prompt */}
         <div
@@ -429,7 +653,10 @@ export function AssetLibraryPanel({
           {rigLabel(entry.rig)}
           {rigMismatch && t('pg.lib.rigMismatch')}
         </div>
-        <div className="cs-asset-label" title={entry.name}>
+        <div
+          className="cs-asset-label"
+          title={entry.kind === 'pose' ? label : entry.name}
+        >
           {label}
         </div>
         {extra}
@@ -465,7 +692,13 @@ export function AssetLibraryPanel({
   }
 
   const renderPoseCard = (entry: PoseEntry) =>
-    renderApplyCard(entry, '🧍', onApplyPose)
+    renderApplyCard(
+      entry,
+      '🧍',
+      onApplyPose,
+      undefined,
+      poseEntryName(entry, t),
+    )
 
   // 预设卡片:内置不可删改,无右键菜单、无骨架标签;动画缩略图即运镜轨迹
   const renderPresetCard = (preset: PathPreset) => (
@@ -493,6 +726,28 @@ export function AssetLibraryPanel({
       else modelGroups.set(group, [entry])
     }
   }
+  const modelMatches = (entry: ModelEntry, search: string) => {
+    if (!search) return true
+    const source = modelSourceName(entry.name).toLowerCase()
+    return (
+      source.includes(search) ||
+      source.replace(/_/g, ' ').includes(search) ||
+      modelDisplayName(entry, t).toLowerCase().includes(search)
+    )
+  }
+  const directorySearch = directoryQuery.trim().toLowerCase()
+  const visibleGroups = modelGroupOrder.filter((group) => {
+    const entries = modelGroups.get(group)
+    if (!entries && !(group === 'imported' && canWrite)) return false
+    return (
+      t(`pg.lib.modelGroup.${group}`).toLowerCase().includes(directorySearch) ||
+      entries?.some((entry) => modelMatches(entry, directorySearch))
+    )
+  })
+  const groupEntries = modelGroup ? modelGroups.get(modelGroup) ?? [] : []
+  const visibleModels = groupEntries.filter((entry) =>
+    modelMatches(entry, modelQuery.trim().toLowerCase()),
+  )
   const animationPacks =
     kind === 'animation'
       ? [...new Set(animations.flatMap((entry) => entry.packs ?? []))].sort(
@@ -523,29 +778,94 @@ export function AssetLibraryPanel({
       else animationGroups.set(groupName, [entry])
     }
   }
-  const visiblePoses = sortBySelectedRig(poses)
+  const visiblePoses = sortBySelectedRig(poses).filter((entry) => {
+    const search = poseQuery.trim().toLowerCase()
+    if (!search) return true
+    return (
+      entry.name.toLowerCase().includes(search) ||
+      poseEntryName(entry, t).toLowerCase().includes(search)
+    )
+  })
+  const isPicker = kind === 'model' || kind === 'pose'
+  const searchLabel = t(
+    kind === 'pose'
+      ? 'pg.picker.searchPoses'
+      : modelGroup
+        ? 'pg.picker.searchModels'
+        : 'pg.picker.searchFolders',
+  )
+  const title = modelGroup
+    ? t(`pg.lib.modelGroup.${modelGroup}`)
+    : t(KIND_TITLE_KEYS[kind])
 
   return (
     <div
-      className="cs-asset-panel"
-      style={{left: KIND_OFFSET[kind], zIndex: getUiConfig().zIndexBase}}
+      className={`cs-asset-panel${
+        isPicker ? ` cs-library-picker cs-library-picker-${kind}` : ''
+      }`}
+      style={{
+        left: isPicker ? undefined : KIND_OFFSET[kind],
+        zIndex: getUiConfig().zIndexBase,
+      }}
+      onKeyDown={
+        isPicker
+          ? (event) => {
+              if (event.key !== 'Escape') return
+              event.stopPropagation()
+              if (plan && !busy) setDraft(null)
+              if (!plan) onClose()
+            }
+          : undefined
+      }
     >
       {/* 头部:类型标题 + 导入(路径框体没有;纯查看器模式隐藏)+ 关闭 */}
       <div className="cs-asset-head">
-        <span className="cs-asset-head-title">{t(KIND_TITLE_KEYS[kind])}</span>
+        {modelGroup && (
+          <button
+            type="button"
+            className="cs-asset-head-button cs-picker-back"
+            aria-label={t('pg.picker.back')}
+            title={t('pg.picker.back')}
+            onClick={() => setModelGroup(null)}
+          >
+            <BackIcon />
+          </button>
+        )}
+        {isPicker && (
+          <span className="cs-picker-icon" aria-hidden="true">
+            <KindIcon kind={kind} />
+          </span>
+        )}
+        <div className="cs-picker-title">
+          <div className="cs-picker-title-row">
+            <span className="cs-asset-head-title" title={title}>
+              {title}
+            </span>
+            {kind === 'model' && (
+              <span className="cs-picker-count">
+                {modelGroup ? visibleModels.length : visibleGroups.length}
+              </span>
+            )}
+          </div>
+          {kind === 'model' && !modelGroup && (
+            <span className="cs-picker-subtitle">
+              {t('pg.picker.chooseFolder')}
+            </span>
+          )}
+        </div>
         <div className="cs-asset-head-spacer" />
         {kind !== 'path' && canWrite && (
           <button
-            className="cs-asset-head-button"
+            type="button"
+            className={`cs-asset-head-button${
+              isPicker ? ' cs-picker-import' : ''
+            }`}
             disabled={busy}
-            onClick={() => {
-              if (editing.readOnly) return
-              fileSelection.current = editing.guard()
-              fileRef.current?.click()
-            }}
+            onClick={openImport}
             title={t('pg.lib.import')}
           >
             <ImportIcon />
+            {isPicker && t('pg.lib.import')}
           </button>
         )}
         <button
@@ -568,6 +888,38 @@ export function AssetLibraryPanel({
           ev.target.value = ''
         }}
       />
+
+      {importError && (
+        <div className="cs-asset-hint-bar" role="alert">
+          {t('pg.picker.importFailed')}
+        </div>
+      )}
+      {isPicker && (
+        <label className="cs-picker-search">
+          <SearchIcon />
+          <input
+            type="search"
+            aria-label={searchLabel}
+            placeholder={searchLabel}
+            value={
+              kind === 'pose'
+                ? poseQuery
+                : modelGroup
+                  ? modelQuery
+                  : directoryQuery
+            }
+            onChange={(event) => {
+              const value = event.currentTarget.value
+              if (kind === 'pose') setPoseQuery(value)
+              else if (modelGroup) setModelQuery(value)
+              else setDirectoryQuery(value)
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') event.stopPropagation()
+            }}
+          />
+        </label>
+      )}
 
       {/* filterRig 提示条:姿势/动作共用 */}
       {(kind === 'animation' || kind === 'pose') && filterRig && (
@@ -650,33 +1002,38 @@ export function AssetLibraryPanel({
       )}
 
       {/* 卡片网格 */}
-      <div className="cs-asset-grid">
+      <div className="cs-asset-grid" key={modelGroup ?? kind}>
         {kind === 'model'
-          ? modelGroupOrder.map((group) => {
-              const entries = modelGroups.get(group)
-              if (!entries) return null
-              const expanded = !collapsedModelGroups[group]
-              return (
-                <React.Fragment key={group}>
-                  <h3 className="cs-asset-pack-heading">
-                    <button
-                      className="cs-asset-pack-toggle"
-                      type="button"
-                      aria-expanded={expanded}
-                      onClick={() =>
-                        setCollapsedModelGroups((previous) => ({
-                          ...previous,
-                          [group]: !previous[group],
-                        }))
-                      }
-                    >
-                      {t(`pg.lib.modelGroup.${group}`)}
-                    </button>
-                  </h3>
-                  {expanded && entries.map(renderModelCard)}
-                </React.Fragment>
-              )
-            })
+          ? modelGroup
+            ? visibleModels.map(renderModelCard)
+            : visibleGroups.map((group) => {
+                const name = t(`pg.lib.modelGroup.${group}`)
+                return (
+                  <button
+                    key={group}
+                    type="button"
+                    className="cs-model-folder"
+                    title={name}
+                    onClick={() => {
+                      setModelGroup(group)
+                      setModelQuery('')
+                    }}
+                  >
+                    <span className="cs-picker-icon" aria-hidden="true">
+                      <ModelGroupIcon group={group} />
+                    </span>
+                    <span className="cs-model-folder-label">
+                      <strong>{name}</strong>
+                      <small>
+                        {t('pg.picker.modelCount', {
+                          count: modelGroups.get(group)?.length ?? 0,
+                        })}
+                      </small>
+                    </span>
+                    <ChevronRightIcon />
+                  </button>
+                )
+              })
           : kind === 'pose'
             ? visiblePoses.map(renderPoseCard)
             : kind === 'path'
@@ -720,7 +1077,19 @@ export function AssetLibraryPanel({
             {t('pg.lib.animationNoResults')}
           </p>
         )}
+        {((kind === 'model' &&
+          (modelGroup
+            ? visibleModels.length === 0
+            : visibleGroups.length === 0)) ||
+          (kind === 'pose' && visiblePoses.length === 0)) && (
+          <p className="cs-picker-empty" role="status">
+            {t('pg.picker.noResults')}
+          </p>
+        )}
       </div>
+      {kind === 'model' && modelGroup && (
+        <div className="cs-picker-footer">{t('pg.lib.modelCardTitle')}</div>
+      )}
 
       {/* 确认清单弹层 */}
       {plan && canWrite && (

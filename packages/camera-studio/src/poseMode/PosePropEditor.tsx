@@ -79,7 +79,12 @@ type EditorProps = ISimplePropEditorReactProps<PropTypeConfig_AllSimples>
 
 // 注册表组件按 AllSimples 声明(注册表对任意 simple 类型开放);
 // pose 属性实为 string,值在使用处收窄
-const PosePropEditor: React.FC<EditorProps> = ({editingTools, value, obj}) => {
+const PosePropEditor: React.FC<EditorProps & {isDefaultPose?: boolean}> = ({
+  editingTools,
+  value,
+  obj,
+  isDefaultPose,
+}) => {
   const {t} = useI18n()
   const poseEntries = useLibraryEntries('pose') as PoseEntry[]
   // 内置姿势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
@@ -160,18 +165,43 @@ const PosePropEditor: React.FC<EditorProps> = ({editingTools, value, obj}) => {
 
   // 每次开框现读注册表:宿主注册/注销无需订阅,下一次开框即生效
   const Picker = getRegisteredPicker('pose') ?? PosePickerFrame
+  const displayText = poseDisplayText({
+    poseJson,
+    libEntries: poseEntries,
+    nameOf,
+    t,
+  })
 
   return (
     <>
-      <div
-        data-testid="PosePropValue"
-        title={poseDisplayText({poseJson, libEntries: poseEntries, nameOf, t})}
-        aria-disabled={readOnly}
-        onClick={picker.show}
-        className="cs-pose-value"
-      >
-        {poseDisplayText({poseJson, libEntries: poseEntries, nameOf, t})}
-      </div>
+      {isDefaultPose ? (
+        <button
+          type="button"
+          className="cs-picker-trigger"
+          title={displayText}
+          aria-label={t('pg.props.defaultPose')}
+          aria-haspopup="dialog"
+          aria-expanded={picker.open}
+          aria-disabled={readOnly}
+          disabled={readOnly}
+          onClick={picker.show}
+        >
+          <span className="cs-picker-label">{displayText}</span>
+          <svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12">
+            <path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" />
+          </svg>
+        </button>
+      ) : (
+        <div
+          data-testid="PosePropValue"
+          title={displayText}
+          aria-disabled={readOnly}
+          onClick={picker.show}
+          className="cs-pose-value"
+        >
+          {displayText}
+        </div>
+      )}
       {picker.open &&
         !readOnly &&
         createPortal(
@@ -271,6 +301,7 @@ export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
     <div className="cs-pose-pose-row">
       <PosePropEditor
         {...props}
+        isDefaultPose
         value={value}
         editingTools={{
           ...props.editingTools,
@@ -280,17 +311,6 @@ export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
           },
         }}
       />
-      <button
-        className="cs-pose-pose-row-button"
-        type="button"
-        disabled={readOnly || !placement.supported}
-        onClick={() => {
-          if (!userEditing.readOnly && placement.key)
-            enterPoseSession(placement.key, 'static')
-        }}
-      >
-        {t('pg.pose.editDefault')}
-      </button>
     </div>
   )
 }

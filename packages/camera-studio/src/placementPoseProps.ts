@@ -9,8 +9,18 @@ import {poseInterpolate} from './poseMode/poseInterpolate'
 import {resolvePoseBones} from './poseMode/poseLibResolve'
 import type {PoseBones} from './poseMode/poseOverride'
 import {parsePoseValue} from './poseMode/poseValue'
+import {resolveControlSpec} from './poseMode/controlSpec'
 
 const MIXAMO_HIPS = 'mixamorigHips'
+
+/**
+ * 默认姿势/左右手势只属于人形模型:骨骼要能映射出人形关键骨(与双击进入
+ * 姿势模式同一判定)。普通物体(无骨骼/非人形)不显示这些属性行;属性 key
+ * 保留,避免旧场景数据与轨道因重新配置被丢掉。
+ */
+export function supportsHumanoidPoseProps(model?: Object3D): boolean {
+  return !!model && resolveControlSpec(model) !== null
+}
 
 /** 库条目使用计数:姿势值(新旧格式通吃)是否引用了该条目 */
 export function isPoseEntryUsed(poseJson: string, entryId: string): boolean {
@@ -114,6 +124,7 @@ export function shouldApplyPoseDuringPlayback(hasPoseTrack: boolean): boolean {
 export function shouldApplyPoseWhenIdle(
   playing: boolean,
   poseModeActive: boolean,
+  hasSkeletalStripLayer: boolean,
 ): boolean {
-  return !playing && !poseModeActive
+  return !playing && !poseModeActive && !hasSkeletalStripLayer
 }

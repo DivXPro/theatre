@@ -15,7 +15,8 @@
  * Esc 只关框,不触发姿势模式退出/其他全局 Esc 语义;焦点在框外时 Esc
  * 维持既有语义(姿势模式退出等),框不关。
  */
-import React from 'react'
+import React, {useState} from 'react'
+import {Check, MagnifyingGlass, Person, X} from '@phosphor-icons/react'
 import {useI18n} from '@dreamerbird/studio/i18n'
 import {getUiConfig} from '../uiConfig'
 
@@ -23,13 +24,22 @@ import {getUiConfig} from '../uiConfig'
  * 框体的宽松 props:姿势(PosePickerProps)与手势(GestureOption 组装)
  * 都结构满足——key 放宽为 string,标题可覆盖(手势框传「选择左手势」)。
  */
+export const poseCategories = [
+  'common',
+  'action',
+  'combat',
+  'sport',
+  'interaction',
+] as const
+export type PoseCategory = (typeof poseCategories)[number]
+
 export type PickerFrameOption = {
   key: string
   label: string
   disabled?: boolean
   hint?: string
-  /** 缩略图 URL(2026-10-05):任一选项带图则整框切两列网格卡片 */
   thumbUrl?: string
+  category?: PoseCategory
 }
 
 export type PickerFrameProps = {
@@ -49,8 +59,21 @@ export function PosePickerFrame({
   title,
 }: PickerFrameProps): React.ReactElement {
   const {t} = useI18n()
-  // 任一选项带缩略图 → 两列网格卡(图上文下);全无图 → 维持单列名称行
-  const hasThumbs = options.some((o) => o.thumbUrl)
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<PoseCategory | ''>('')
+  const categories = poseCategories.filter((value) =>
+    options.some((option) => option.category === value),
+  )
+  const activeCategory =
+    category && categories.includes(category) ? category : ''
+  const search = query.trim().toLowerCase()
+  const visibleOptions = options.filter(
+    (option) =>
+      (!activeCategory || option.category === activeCategory) &&
+      option.label.toLowerCase().includes(search),
+  )
+  const currentLabel = options.find((option) => option.key === current)?.label
+  const searchLabel = t('pg.picker.searchPoses')
   return (
     <div
       data-testid="PosePickerFrame"
@@ -61,59 +84,106 @@ export function PosePickerFrame({
           onClose()
         }
       }}
-      className="cs-asset-panel cs-pose-picker"
+      className="cs-asset-panel cs-library-picker cs-pose-picker"
       style={{zIndex: getUiConfig().zIndexBase}}
     >
       <div className="cs-asset-head">
-        <span className="cs-asset-head-title">
-          {title ?? t('pg.pose.selectorTitle')}
+        <span className="cs-picker-icon" aria-hidden="true">
+          <Person size={18} />
         </span>
-        <div className="cs-asset-head-spacer" />
+        <div className="cs-picker-title">
+          <div className="cs-picker-title-row">
+            <span className="cs-asset-head-title">
+              {title ?? t('pg.pose.selectorTitle')}
+            </span>
+            <span className="cs-picker-count">{visibleOptions.length}</span>
+          </div>
+          {currentLabel && (
+            <span className="cs-picker-subtitle">{currentLabel}</span>
+          )}
+        </div>
         <button
           type="button"
-          className="cs-pose-picker-close"
+          className="cs-asset-head-button cs-pose-picker-close"
           aria-label={t('pg.pose.selectorClose')}
           onClick={onClose}
         >
-          ✕
+          <X size={15} aria-hidden="true" />
         </button>
       </div>
-      {/* 选项区:有图走两列卡片,无图维持单列名称行。
-          两列用 flex-wrap 不用 grid:grid 自动行高对卡片内容(图位方块)
-          的测量在 Chromium 里会塌成文字行高、卡片互相叠压,显式高度也
-          救不回;flex 行高按内容撑开,正常(2026-10-05 三轮实测) */}
-      <div className="cs-pose-options" data-thumbs={hasThumbs ? '' : undefined}>
-        {options.map((opt) => {
+      <label className="cs-picker-search">
+        <MagnifyingGlass size={14} aria-hidden="true" />
+        <input
+          type="search"
+          aria-label={searchLabel}
+          placeholder={searchLabel}
+          value={query}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') event.stopPropagation()
+          }}
+        />
+      </label>
+      {categories.length > 0 && (
+        <div className="cs-picker-filters">
+          {(['', ...categories] as const).map((value) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={value === activeCategory}
+              onClick={() => setCategory(value)}
+            >
+              {t(`pg.picker.category.${value || 'all'}`)}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="cs-asset-grid cs-pose-options">
+        {visibleOptions.map((opt) => {
           const isCurrent = opt.key === current
           return (
-            <div
+            <button
+              type="button"
               key={opt.key}
               className="cs-pose-option"
               data-pose-option={opt.key}
               data-current={isCurrent ? '' : undefined}
               data-disabled={opt.disabled ? '' : undefined}
-              title={opt.disabled ? opt.hint?.trim() : undefined}
-              onClick={() => {
-                if (opt.disabled) return
-                onPick(opt.key)
-              }}
+              aria-pressed={isCurrent}
+              disabled={opt.disabled}
+              title={opt.hint?.trim() || opt.label}
+              onClick={() => onPick(opt.key)}
             >
-              {hasThumbs && (
-                <div className="cs-pose-option-thumb">
-                  {opt.thumbUrl && (
-                    <img src={opt.thumbUrl} alt="" draggable={false} />
-                  )}
-                </div>
+              <span className="cs-picker-preview">
+                {opt.thumbUrl ? (
+                  <img src={opt.thumbUrl} alt="" draggable={false} />
+                ) : (
+                  <Person size={38} weight="light" aria-hidden="true" />
+                )}
+              </span>
+              {isCurrent && (
+                <span className="cs-picker-current" aria-hidden="true">
+                  <Check size={12} weight="bold" />
+                </span>
               )}
-              <div className="cs-pose-option-label">
-                <span>{opt.label}</span>
+              <span className="cs-picker-card-label">
+                {opt.label}
                 {opt.hint && (
                   <span className="cs-pose-option-hint">{opt.hint.trim()}</span>
                 )}
-              </div>
-            </div>
+              </span>
+            </button>
           )
         })}
+        {visibleOptions.length === 0 && (
+          <p className="cs-picker-empty" role="status">
+            {t('pg.picker.noResults')}
+          </p>
+        )}
+      </div>
+      <div className="cs-picker-footer">
+        {t('pg.picker.poseHint')}
+        <kbd>Esc</kbd>
       </div>
     </div>
   )

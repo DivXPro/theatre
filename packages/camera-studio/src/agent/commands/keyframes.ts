@@ -205,6 +205,12 @@ function resolveSimpleLeaf(
       'Action strips use the animation track editor',
     )
   }
+  if (propPath[0] === 'characterPathClips') {
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      'Path clips use the path track editor',
+    )
+  }
   const sheetObject = resolveSceneSheetObject(runtime.sheet, objectId)
   if (!sheetObject) {
     throw new AgentApiError(

@@ -80,7 +80,12 @@ import {
   selectAnimationStrip,
 } from './stripSelection'
 import {renderAnimationStripSidebar} from './AnimationStripSidebar'
-import {validateCharacterPathForExport} from '../characterPaths'
+import {
+  getCharacterPathChannels,
+  validateCharacterPathForExport,
+} from '../characterPaths'
+import {characterPathSequenceRows} from '../characterPaths/CharacterPathTrackRow'
+import type {CharacterPathTrackObject} from '../characterPaths/storage'
 
 type ClipResource =
   | {status: 'loading'; promise: Promise<AnimationClip>}
@@ -173,6 +178,7 @@ export function useAnimationStrips(
   libraryEntryId: string | undefined,
   invalidate: () => void,
   placementKey: string,
+  supportsPathOrientation: boolean,
 ) {
   const editing = useProjectUserEditing(object?.address?.projectId)
   const config = useVal(object?.props.animationTracks) ?? ''
@@ -187,10 +193,30 @@ export function useAnimationStrips(
   )
   const state = useMemo(() => parseAnimationTracks(config), [config])
   const pathObject = object as ISheetObject<any> | undefined
-  const pathBound = Boolean(useVal(pathObject?.props.characterPathId) as string)
-  const pathOrient =
-    (useVal(pathObject?.props.characterPathOrient) as boolean | undefined) ??
-    true
+  const pathId = useVal(pathObject?.props.characterPathId) as string | undefined
+  const orient = useVal(pathObject?.props.characterPathOrient) as
+    | boolean
+    | undefined
+  const pathClips = useVal(pathObject?.props.characterPathClips) as
+    | string
+    | undefined
+  const {position: pathBound, rotation: pathOrient} = getCharacterPathChannels(
+    {
+      characterPathId: pathId,
+      characterPathOrient: orient,
+      characterPathClips: pathClips,
+    },
+    supportsPathOrientation,
+  )
+  useEffect(() => {
+    if (object) invalidate()
+  }, [object, invalidate, pathClips, orient, supportsPathOrientation])
+  const followsPlayhead = state.kind !== 'legacy' || Boolean(pathClips)
+  useEffect(() => {
+    if (!object || !followsPlayhead) return
+    invalidate()
+    return onChange(object.sheet.sequence.pointer.position, () => invalidate())
+  }, [object, followsPlayhead, invalidate])
   const previousSampler = useRef<typeof sampler | null>(null)
   const [editorError, setEditorError] = useState('')
   const editorRef = useRef<ActionEditorSession | null>(null)
@@ -308,12 +334,8 @@ export function useAnimationStrips(
   }, [state, sampler])
 
   useEffect(() => {
-    if (!object || state.kind === 'legacy') return
+    if (!object || state.kind !== 'tracks') return
     invalidate()
-    const stop = onChange(object.sheet.sequence.pointer.position, () =>
-      invalidate(),
-    )
-    if (state.kind !== 'tracks') return stop
     const ids = new Set(
       state.document.tracks.flatMap((track) =>
         track.kind === 'object'
@@ -328,10 +350,7 @@ export function useAnimationStrips(
         void load(assetId).catch(() => {})
       }
     })
-    return () => {
-      stop()
-      unsubscribe()
-    }
+    return unsubscribe
   }, [object, state, invalidate, load, resources])
 
   function openAction(strip: AnimationStrip) {
@@ -561,6 +580,10 @@ export function useAnimationStrips(
       const conflict = pathBound ? readPathConflict(pathOrient) : ''
       const status = editorError || conflict
       const rows: AdditionalSequenceRow[] = [
+        ...characterPathSequenceRows(
+          actor as CharacterPathTrackObject,
+          supportsPathOrientation,
+        ),
         {
           id: 'animation-track-tools',
           countsAsTrack: legacy || latest.kind === 'invalid',
@@ -570,6 +593,8 @@ export function useAnimationStrips(
             <AnimationStripObjectActions
               object={object}
               canAddBone={rig !== null}
+              canAddPath
+              supportsOrientation={supportsPathOrientation}
             />
           ),
           renderSidebar: () => renderAnimationStripSidebar(object, latest),
@@ -630,6 +655,7 @@ export function useAnimationStrips(
     instance,
     pathBound,
     pathOrient,
+    supportsPathOrientation,
   ])
 
   useEffect(() => {
@@ -654,6 +680,7 @@ export function useAnimationStrips(
         const pathError = validateCharacterPathForExport(
           object.sheet,
           object.value,
+          {startMs, endMs},
         )
         if (pathError) throw fail(pathError.message)
         const snapshot: AnimationStripSnapshot = {state: snapshotState, clips}

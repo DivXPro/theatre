@@ -6,7 +6,7 @@ import type {
 } from '@dreamerbird/studio/panels/SequenceEditorPanel/layout/tree'
 import type {VoidFn} from '@dreamerbird/core/types/public'
 import {useT} from '@dreamerbird/studio/i18n'
-import React, {useRef} from 'react'
+import React, {useCallback, useRef} from 'react'
 import {HiOutlineChevronRight} from 'react-icons/hi'
 import styled, {css} from 'styled-components'
 import {usePropHighlightMouseEnter} from './usePropHighlightMouseEnter'
@@ -204,6 +204,7 @@ const AnyCompositeRow: React.FC<{
     | SequenceEditorTree_PropWithChildren
     | SequenceEditorTree_SheetObject
   label: React.ReactNode
+  headerRef?: {current: HTMLDivElement | null}
   toggleSelect?: VoidFn
   toggleCollapsed: VoidFn
   isSelected?: boolean
@@ -221,6 +222,7 @@ const AnyCompositeRow: React.FC<{
   toggleCollapsed,
   isCollapsed,
   headerActions,
+  headerRef,
 }) => {
   const t = useT()
   const hasChildren = Array.isArray(children) && children.length > 0
@@ -229,10 +231,18 @@ const AnyCompositeRow: React.FC<{
 
   usePropHighlightMouseEnter(rowHeaderRef.current, leaf)
 
+  const setHeaderNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      rowHeaderRef.current = node
+      if (headerRef) headerRef.current = node
+    },
+    [headerRef],
+  )
+
   return leaf.shouldRender ? (
     <LeftRowContainer $depth={leaf.depth}>
       <LeftRowHeader
-        ref={rowHeaderRef}
+        ref={setHeaderNode}
         style={{
           height: leaf.nodeHeight + 'px',
         }}

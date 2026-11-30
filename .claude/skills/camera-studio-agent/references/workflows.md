@@ -51,6 +51,8 @@ Stop when: upload fails (fix the path/mime, do not continue); `wait` exits non-z
 
 Goal: put a placed model into a library pose with a hand gesture, then start an animation and confirm it actually loaded.
 
+Use a humanoid model and choose pose and gesture assets that match its rig. In Studio, the model's **Default pose** button opens the pose picker modal. Default pose and hand gesture controls are available on humanoid models. Check the viewport after choosing a default pose. An active skeletal animation can drive the pose at the current time.
+
 Prerequisite reads:
 
 ```bash
@@ -229,9 +231,20 @@ The bridge deduplicates by requestId: the retry returns the original result inst
 
 Use `animationStrips.createTrack` with the model ID and `kind: "bone"` or `"object"`. For `animationStrips.insert`, use the returned track ID and a same-rig animation `assetId` on a bone track. On an object track, supply an `objectChannels` array of transform channels instead. Send `startMs`, `sourceInMs`, `sourceOutMs`, and optional `repeat`. Resolve strip IDs and verify effects with `animationStrips.list`. Use `updateTiming` for trim or scene-time moves and `moveToTrack` for moves between tracks of the same kind. Removing a track removes its strips.
 
+In Studio, the model row's **Add track** menu includes the available animation track types and **Add path clip**. In the property timeline, right-click a folder row and choose **Remove from timeline** to remove its child property tracks while keeping their values at the current playhead.
+
 ## 8. Character paths
 
-Find the typed model and path IDs in the scene snapshot. Call `characterPaths.bind` with `{objectId, pathId, orient: true}` and verify `characterPaths.get` reports `active`. Use `keyframes.set` on `["characterPathProgress"]` with time in seconds and a value from 0 to 100. Use `characterPaths.unbind` to detach while retaining the progress keyframes.
+**Single path over HTTP.** Find the typed model and path IDs in the scene snapshot. Call `characterPaths.bind` with `{objectId, pathId}` and verify `characterPaths.get` reports `active`. The optional `orient` flag controls path-facing on humanoid models. Use `keyframes.set` on `["characterPathProgress"]` with time in seconds and a value from 0 to 100. Use `characterPaths.unbind` to detach while retaining the progress keyframes.
+
+**Timed path clips in Studio.** Give the operator these steps when a model needs to travel along several paths.
+
+1. Select the model, then choose **Add track → Add path clip** from its timeline row. For later clips, use **Add path clip** on the path track.
+2. In the modal, choose **Scene path** and enter **Start (s)** and **Duration (s)**. Keep each clip within the sequence and schedule clips without overlaps. During a gap, the model holds the previous clip's endpoint until the next clip begins.
+3. For humanoid models, set **Path orientation** on the model and choose the clip's **Orientation** in the modal. **Inherit model setting** displays the current default and uses it at playback. **Orient along path** makes that clip face along its path. **Use model rotation** uses the model's own rotation for that clip. For example, set clip A to follow its path and clip B to use model rotation.
+4. Scrub inside both clips and across the gap to verify the motion. Double-click a clip to reopen its settings.
+
+Path clips take precedence over the single-path binding during playback. The HTTP schema exposes `characterPaths.get`, `characterPaths.bind`, and `characterPaths.unbind` for the single-path binding. `characterPathClips` is owned by the Studio path track editor. Use the path clip modal for edits, including orientation overrides.
 
 ## 9. Fullbody IK
 

@@ -19,7 +19,9 @@ import {
 } from '@dreamerbird/studio/i18n'
 import {poseNameEn, poseNameZhCN} from './poseNameMessages'
 import {cameraLocales} from './i18nLocales'
+import {modelNameMessages} from './i18nLocales/modelNames'
 import {pathMessages} from './i18nLocales/paths'
+import {pickerMessages} from './i18nLocales/pickers'
 
 export const en: Messages = {
   'pg.toolbar.addModel': 'Add model',
@@ -124,7 +126,7 @@ export const en: Messages = {
   'pg.props.scenePose': 'Scene pose',
   'pg.props.trackTarget': 'Save to',
   'pg.strips.track': 'Action track',
-  'pg.strips.addTrack': 'Add action track to timeline',
+  'pg.strips.addTrack': 'Add track',
   'pg.strips.addClip': 'Add clip',
   'pg.strips.asset': 'Action',
   'pg.strips.pickAsset': 'Choose an action',
@@ -391,7 +393,7 @@ export const zhCN: Messages = {
   'pg.props.scenePose': '场景姿势',
   'pg.props.trackTarget': '保存到',
   'pg.strips.track': '动作轨',
-  'pg.strips.addTrack': '添加动作轨到时间轴',
+  'pg.strips.addTrack': '添加轨道',
   'pg.strips.addClip': '添加片段',
   'pg.strips.asset': '动作素材',
   'pg.strips.pickAsset': '选择动作',
@@ -560,14 +562,21 @@ export const zhCN: Messages = {
  * 这里统一注册场景、内置姿势和动作编辑器的翻译。
  */
 export function registerCameraMessages(): void {
-  registerMessages('en', {...en, ...poseNameEn})
-  registerMessages('zh-CN', {...zhCN, ...poseNameZhCN})
+  registerMessages('en', {...en, ...poseNameEn, ...modelNameMessages.en})
+  registerMessages('zh-CN', {
+    ...zhCN,
+    ...poseNameZhCN,
+    ...modelNameMessages['zh-CN'],
+  })
   for (const [locale, {camera, poseNames, actionEditor}] of Object.entries(
     cameraLocales,
   )) {
     registerMessages(locale, {...camera, ...poseNames, ...actionEditor})
   }
   for (const [locale, messages] of Object.entries(pathMessages)) {
+    registerMessages(locale, messages)
+  }
+  for (const [locale, messages] of Object.entries(pickerMessages)) {
     registerMessages(locale, messages)
   }
   // navigator.language 是 'zh' / 'zh-TW' 等时也能落到 zh-CN 词典

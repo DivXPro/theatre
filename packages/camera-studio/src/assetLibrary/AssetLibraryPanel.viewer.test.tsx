@@ -16,8 +16,9 @@
 import React, {act} from 'react'
 import ReactDOM from 'react-dom/client'
 import type {ProjectId} from '@dreamerbird/core'
+import {getLanguage, I18nProvider} from '@dreamerbird/studio/i18n'
 import {setProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
-import '../i18n'
+import {setCameraStudioLocale} from '../i18n'
 import type {WritableLibrarySource} from './source'
 import {StaticCatalogSource} from './staticCatalogSource'
 import type {AnimationEntry, LibraryEntry, ModelEntry} from './types'
@@ -227,7 +228,7 @@ test('可写源:族标签点击弹改名 prompt(入口仍在)', async () => {
   }
 })
 
-test('模型库按用途折叠分组，旧人体和 Bot 副本仍可按 ID 读取', async () => {
+test('模型库先展示目录，进入后只展示该目录的模型', async () => {
   const catalog = new StaticCatalogSource()
   const builtinModels = (await catalog.listEntries('model')) as ModelEntry[]
   const xBot = builtinModels.find((entry) => entry.name === 'X Bot')!
@@ -252,18 +253,27 @@ test('模型库按用途折叠分组，旧人体和 Bot 副本仍可按 ID 读�
     localModel('legacy-poser', 'MangaKa Posers - Poser_Male_01A_1.8m'),
     localModel('legacy-hand', 'Dummy_R_Hand_M01A_1.8m'),
   ]
-  const custom = localModel('custom-model', 'Custom model')
+  const custom = localModel('custom-model', 'Custom model.glb')
   const library = configureLibrary({
     sources: [makeSource(true, [...legacy, custom]), catalog],
   })
   const container = document.body.appendChild(document.createElement('div'))
   const root = ReactDOM.createRoot(container)
+  const previousLanguage = getLanguage()
   try {
     await act(async () => {
-      root.render(<AssetLibraryPanel kind="model" onClose={noop} />)
+      root.render(
+        <I18nProvider>
+          <AssetLibraryPanel kind="model" onClose={noop} />
+        </I18nProvider>,
+      )
     })
-    const headings = Array.from(container.querySelectorAll('h3 button'))
-    expect(headings.map((heading) => heading.textContent)).toEqual([
+    const folders = () => [
+      ...container.querySelectorAll<HTMLButtonElement>('.cs-model-folder'),
+    ]
+    expect(
+      folders().map((folder) => folder.querySelector('strong')?.textContent),
+    ).toEqual([
       'Characters',
       'Buildings',
       'Building blocks',
@@ -275,38 +285,84 @@ test('模型库按用途折叠分组，旧人体和 Bot 副本仍可按 ID 读�
     ])
     const hasCard = (name: string) =>
       Boolean(container.querySelector(`[title="${name}"]`))
-    const groupCards = (label: string) => {
-      const heading = headings.find((item) => item.textContent === label)!
-        .parentElement!
-      const names: string[] = []
-      for (
-        let element = heading.nextElementSibling;
-        element && element.tagName !== 'H3';
-        element = element.nextElementSibling
-      ) {
-        const label = element.querySelector('[title]')
-        if (label) names.push(label.getAttribute('title')!)
-      }
-      return names
+    const openFolder = (label: string) =>
+      act(() => {
+        folders()
+          .find(
+            (folder) => folder.querySelector('strong')?.textContent === label,
+          )!
+          .click()
+      })
+    const back = () => {
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[aria-label="Back to folders"]')!
+          .click(),
+      )
+      expect(container.querySelector('.cs-asset-card')).toBeNull()
     }
+    expect(container.querySelector('.cs-asset-card')).toBeNull()
+    expect(container.querySelector('[title="Import files"]')?.textContent).toBe(
+      'Import files',
+    )
+
+    openFolder('Characters')
     expect(hasCard('X Bot')).toBe(true)
     expect(hasCard('Y Bot')).toBe(true)
-    expect(hasCard(custom.name)).toBe(true)
-    expect(groupCards('Scene blocks')).toHaveLength(126)
-    expect(groupCards('Scene blocks')).toContain('LowPoly Modular - Wall_200')
     for (const entry of legacy) {
       expect(hasCard(entry.name)).toBe(false)
       expect(await library.getEntry(entry.id)).toEqual(entry)
     }
 
-    const buildings = headings[1] as HTMLButtonElement
-    expect(hasCard('MangaKa Props - M_R_City_Building_18')).toBe(true)
-    await act(async () => buildings.click())
-    expect(buildings.getAttribute('aria-expanded')).toBe('false')
-    expect(hasCard('MangaKa Props - M_R_City_Building_18')).toBe(false)
-    expect(hasCard('X Bot')).toBe(true)
+    back()
+    openFolder('Buildings')
+    const cityBuilding = 'MangaKa Props - M_R_City_Building_18'
+    const cityBuildingLabel = () =>
+      container.querySelector(`[title="${cityBuilding}"]`)?.textContent
+    expect(cityBuildingLabel()).toBe('City building 18')
+    expect(hasCard('X Bot')).toBe(false)
+    const search = container.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    )!
+    const fillSearch = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(search, value)
+        search.dispatchEvent(new Event('input', {bubbles: true}))
+      })
+
+    act(() => setCameraStudioLocale('zh-CN'))
+    expect(cityBuildingLabel()).toBe('城市建筑 18')
+    fillSearch('城市建筑 18')
+    expect(container.querySelectorAll('.cs-model-card')).toHaveLength(1)
+    expect(cityBuildingLabel()).toBe('城市建筑 18')
+    fillSearch('M_R_City_Building_18')
+    expect(container.querySelectorAll('.cs-model-card')).toHaveLength(1)
+    expect(cityBuildingLabel()).toBe('城市建筑 18')
+    act(() => setCameraStudioLocale('ja'))
+    expect(cityBuildingLabel()).toBe('City building 18')
+    act(() => setCameraStudioLocale('en'))
+
+    back()
+    openFolder('Scene blocks')
+    expect(container.querySelectorAll('.cs-asset-card')).toHaveLength(126)
+    expect(hasCard('LowPoly Modular - Wall_200')).toBe(true)
+    expect(
+      container.querySelector(
+        '[title="LowPoly Modular - Wall_200_Block_Bevel_Empty"]',
+      )?.textContent,
+    ).toBe('Hollow beveled wall 200')
+    back()
+    openFolder('Imported models')
+    expect(hasCard('Custom model')).toBe(true)
+    expect(container.textContent).not.toMatch(/glb/i)
   } finally {
-    await act(async () => root.unmount())
+    await act(async () => {
+      root.unmount()
+      setCameraStudioLocale(previousLanguage)
+    })
     container.remove()
   }
 })
@@ -384,6 +440,60 @@ test('动作库按包筛选共享动作，并支持动作名搜索', async () =>
     expect(cards()).toEqual([walk])
   } finally {
     await act(async () => root.unmount())
+    container.remove()
+  }
+})
+
+test('资产库姿势名称跟随语言切换，并支持译名和原文搜索', async () => {
+  const entry: LibraryEntry = {
+    id: 'seed-pose-stand-relaxed',
+    kind: 'pose',
+    name: 'Stand Relaxed',
+    rig: 'rig-test',
+    bones: {},
+    createdAt: 1,
+  }
+  const custom = {...entry, id: 'user-pose', name: '我的姿势'}
+  configureLibrary({sources: [makeSource(false, [entry, custom])]})
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = ReactDOM.createRoot(container)
+  const previousLanguage = getLanguage()
+  try {
+    act(() => setCameraStudioLocale('en'))
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <AssetLibraryPanel kind="pose" onClose={noop} onApplyPose={noop} />
+        </I18nProvider>,
+      )
+    })
+    const labels = () =>
+      Array.from(
+        container.querySelectorAll('.cs-asset-card .cs-asset-label'),
+      ).map((label) => label.textContent)
+    expect(labels()).toEqual(['Stand Relaxed', '我的姿势'])
+    act(() => setCameraStudioLocale('zh-CN'))
+    expect(labels()).toEqual(['站立放松', '我的姿势'])
+    const search = container.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    )!
+    for (const query of ['站立放松', 'stand relaxed']) {
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(search, query)
+        search.dispatchEvent(new Event('input', {bubbles: true}))
+      })
+      expect(labels()).toEqual(['站立放松'])
+    }
+    act(() => setCameraStudioLocale('ja'))
+    expect(labels()).toEqual(['リラックスして立つ'])
+  } finally {
+    await act(async () => {
+      root.unmount()
+      setCameraStudioLocale(previousLanguage)
+    })
     container.remove()
   }
 })

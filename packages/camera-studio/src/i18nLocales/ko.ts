@@ -95,7 +95,7 @@ export const camera = {
   'pg.props.scenePose': '장면 포즈',
   'pg.props.trackTarget': '저장 위치',
   'pg.strips.track': '액션 트랙',
-  'pg.strips.addTrack': '타임라인에 액션 트랙 추가',
+  'pg.strips.addTrack': '트랙 추가',
   'pg.strips.addClip': '클립 추가',
   'pg.strips.asset': '액션',
   'pg.strips.pickAsset': '액션 선택',

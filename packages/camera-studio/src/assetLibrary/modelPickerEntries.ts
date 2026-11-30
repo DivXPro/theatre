@@ -18,6 +18,12 @@ const catalogNames = new Map(
   seedAssetsManifest.models.map((model) => [model.contentHash, model.name]),
 )
 
+export function modelCatalogName(
+  entry: Pick<ModelEntry, 'contentHash'>,
+): string | undefined {
+  return catalogNames.get(entry.contentHash)
+}
+
 const legacyBotNames = new Map([
   ['d1b47880a8a72b81', 'y bot'],
   ['95cbcdd2192dbe68', 'y bot'],
@@ -59,7 +65,7 @@ function normalizedModelName(name: string): string {
 
 function botName(entry: ModelEntry): string | undefined {
   const name = normalizedModelName(
-    catalogNames.get(entry.contentHash) ??
+    modelCatalogName(entry) ??
       legacyBotNames.get(entry.contentHash) ??
       entry.name,
   )
@@ -99,7 +105,7 @@ export function modelPickerEntries(
 export function modelGroupOf(entry: ModelEntry): ModelGroup {
   if (botName(entry)) return 'characters'
 
-  const name = catalogNames.get(entry.contentHash)
+  const name = modelCatalogName(entry)
   if (!name) return 'imported'
   if (
     name.startsWith('ModKit Building - ') ||

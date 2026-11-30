@@ -8,12 +8,17 @@ import {readFileSync} from 'fs'
 import {resolve} from 'path'
 import {Bone, Group, Quaternion, Vector3} from 'three'
 import {GLTFLoader} from 'three-stdlib'
+import {
+  hasSkeletalStripLayer,
+  parseAnimationTracks,
+} from './animationStrips/model'
 import {applyPose} from './assetLibrary/pose'
 import {
   isPoseEntryUsed,
   posePropConfigShape,
   shouldApplyPoseDuringPlayback,
   shouldApplyPoseWhenIdle,
+  supportsHumanoidPoseProps,
 } from './placementPoseProps'
 import {poseInterpolate} from './poseMode/poseInterpolate'
 import {__primeLibPoseCache} from './poseMode/poseLibResolve'
@@ -40,6 +45,41 @@ test('posePropConfigShape:editor=pose + poseInterpolate + 空默认(属性行化
   expect(typeof shape.opts.label).toBe('function')
 })
 
+test('默认姿势/手势只对人形模型显示', () => {
+  const plain = new Group()
+  expect(supportsHumanoidPoseProps(plain)).toBe(false)
+  expect(supportsHumanoidPoseProps(undefined)).toBe(false)
+
+  const humanoid = new Group()
+  for (const name of [
+    'mixamorig:Hips',
+    'mixamorig:Spine',
+    'mixamorig:Spine1',
+    'mixamorig:Spine2',
+    'mixamorig:Neck',
+    'mixamorig:Head',
+    'mixamorig:LeftShoulder',
+    'mixamorig:LeftArm',
+    'mixamorig:LeftForeArm',
+    'mixamorig:LeftHand',
+    'mixamorig:RightShoulder',
+    'mixamorig:RightArm',
+    'mixamorig:RightForeArm',
+    'mixamorig:RightHand',
+    'mixamorig:LeftUpLeg',
+    'mixamorig:LeftLeg',
+    'mixamorig:LeftFoot',
+    'mixamorig:RightUpLeg',
+    'mixamorig:RightLeg',
+    'mixamorig:RightFoot',
+  ]) {
+    const bone = new Bone()
+    bone.name = name
+    humanoid.add(bone)
+  }
+  expect(supportsHumanoidPoseProps(humanoid)).toBe(true)
+})
+
 test.each(['X Bot', 'Y Bot'])('%s 套用内置站立姿势后保持直立', async (name) => {
   const bytes = readFileSync(resolve(__dirname, `../assets/models/${name}.glb`))
   const json = JSON.parse(
@@ -57,6 +97,7 @@ test.each(['X Bot', 'Y Bot'])('%s 套用内置站立姿势后保持直立', asyn
     }),
     '',
   )
+  expect(supportsHumanoidPoseProps(model)).toBe(true)
   const placement = new Group()
   placement.rotation.set(0.4, 0.8, 0.2)
   placement.add(model)
@@ -103,11 +144,23 @@ test('播放中只在有姿势轨道时逐帧应用姿势(spec §7.1)', () => {
 
 test('空闲应用门禁:播放中不应用;姿势会话中不抢骨骼(退出后由依赖重跑补刷)', () => {
   // 空闲且非姿势模式 = 应用(值切换/撤销重做/会话退出补刷都走这里)
-  expect(shouldApplyPoseWhenIdle(false, false)).toBe(true)
+  expect(shouldApplyPoseWhenIdle(false, false, false)).toBe(true)
   // 播放中 = 不应用(mixer/播放求值独占)
-  expect(shouldApplyPoseWhenIdle(true, false)).toBe(false)
+  expect(shouldApplyPoseWhenIdle(true, false, false)).toBe(false)
   // 姿势模式会话中 = 不应用(IK 骨架每帧重解算,applyPose 会被压回;
   // 会话期间值被弹框/撤销/同步改掉时靠退出后的重跑补刷,不在会话里抢)
-  expect(shouldApplyPoseWhenIdle(false, true)).toBe(false)
-  expect(shouldApplyPoseWhenIdle(true, true)).toBe(false)
+  expect(shouldApplyPoseWhenIdle(false, true, false)).toBe(false)
+  expect(shouldApplyPoseWhenIdle(true, true, false)).toBe(false)
+  expect(shouldApplyPoseWhenIdle(false, false, true)).toBe(false)
+})
+
+test('旧场景保存的空骨骼动作轨允许应用默认姿势', () => {
+  const state = parseAnimationTracks(
+    '{"version":1,"tracks":[{"id":"old-skeletal-track","strips":[]}]}',
+  )
+
+  expect(state.kind).toBe('tracks')
+  expect(
+    shouldApplyPoseWhenIdle(false, false, hasSkeletalStripLayer(state)),
+  ).toBe(true)
 })

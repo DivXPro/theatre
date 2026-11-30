@@ -9,14 +9,18 @@ import {IDENTITY_PATH_TRANSFORM} from '../pathModel'
 import type {PathPointEntry} from '../pathModel'
 import {
   CHARACTER_PATH_EDITOR,
+  characterPathOrientationProp,
   characterPathPropConfig,
   evaluateCharacterPath,
+  evaluateCharacterPathAt,
   getCharacterPathChannels,
   registerCharacterPathBindingValidator,
   setCharacterPathBinding,
   validateCharacterPathForExport,
 } from './index'
 import {buildCharacterPathSampler} from './sampler'
+import {addCharacterPathClip, updateCharacterPathClip} from './storage'
+import {CharacterPathClipOverlapError} from './timeline'
 
 test('detail panel exposes the path binding row and hides path progress', () => {
   expect(characterPathPropConfig.characterPathId.editor).toBe(
@@ -24,6 +28,8 @@ test('detail panel exposes the path binding row and hides path progress', () => 
   )
   expect(characterPathPropConfig.characterPathProgress.hidden).toBe(true)
   expect(characterPathPropConfig.characterPathProgress.editor).toBeUndefined()
+  expect(characterPathOrientationProp(true).hidden).toBe(false)
+  expect(characterPathOrientationProp(false).hidden).toBe(true)
 })
 
 const corner: PathPointEntry[] = [
@@ -321,4 +327,142 @@ test('undo restores the binding and the saved scene resolves it before viewport 
     yaw: undefined,
     distance: 6.5,
   })
+})
+
+test('plays paths in order and holds the last endpoint through gaps and after the final clip', async () => {
+  const {sheet, studio, character, paths} = await setup()
+  const [pathA, pathB] = paths
+  studio.transaction(({set}) => {
+    set(getPathMeta(sheet, pathB!.pathKey).props.position.x, 10)
+  })
+  addCharacterPathClip(character, {
+    pathKey: pathA!.pathKey,
+    startMs: 1000,
+    endMs: 3000,
+    orient: true,
+  })
+  const second = addCharacterPathClip(character, {
+    pathKey: pathB!.pathKey,
+    startMs: 4000,
+    endMs: 7000,
+    orient: false,
+  })
+  expect(evaluateCharacterPathAt(sheet, character.value, 500)).toEqual({
+    status: 'unbound',
+  })
+  for (const [time, x, holding, orient] of [
+    [2000, 5, false, true],
+    [3000, 10, true, true],
+    [3500, 10, true, true],
+    [4000, 10, false, false],
+    [5500, 15, false, false],
+    [8000, 20, true, false],
+    [1500, 2.5, false, true],
+  ] as const) {
+    const sample = evaluateCharacterPathAt(sheet, character.value, time)
+    expect(sample).toMatchObject({status: 'active', holding, orient})
+    if (sample.status === 'active') expect(sample.position.x).toBeCloseTo(x)
+  }
+  expect(() =>
+    updateCharacterPathClip(character, second.id, {
+      pathKey: pathB!.pathKey,
+      startMs: 2500,
+      endMs: 5500,
+      orient: false,
+    }),
+  ).toThrow(CharacterPathClipOverlapError)
+  expect(evaluateCharacterPathAt(sheet, character.value, 3500)).toMatchObject({
+    holding: true,
+  })
+})
+
+test('resolves inherited and explicit clip headings and ignores both for ordinary objects', async () => {
+  const {sheet, studio, character, paths} = await setup()
+  const first = addCharacterPathClip(character, {
+    pathKey: paths[0]!.pathKey,
+    startMs: 1000,
+    endMs: 3000,
+  })
+  const second = addCharacterPathClip(character, {
+    pathKey: paths[1]!.pathKey,
+    startMs: 4000,
+    endMs: 7000,
+    orient: false,
+  })
+  const sample = (time: number, supportsOrientation = true) =>
+    evaluateCharacterPathAt(
+      sheet,
+      character.value,
+      time,
+      undefined,
+      supportsOrientation,
+    )
+  expect(sample(3500)).toMatchObject({orient: true, holding: true})
+  expect(sample(4500)).toMatchObject({orient: false, yaw: undefined})
+  expect(sample(3500, false)).toMatchObject({
+    orient: false,
+    holding: true,
+    yaw: undefined,
+  })
+  expect(getCharacterPathChannels(character.value, false)).toEqual({
+    position: true,
+    rotation: false,
+  })
+
+  studio.transaction(({set}) => set(character.props.characterPathOrient, false))
+  expect(sample(2000)).toMatchObject({orient: false, clip: {id: first.id}})
+  expect(getCharacterPathChannels(character.value)).toEqual({
+    position: true,
+    rotation: false,
+  })
+  updateCharacterPathClip(character, first.id, {
+    startMs: 1000,
+    endMs: 3000,
+    orient: true,
+  })
+  expect(sample(2000)).toMatchObject({orient: true, clip: {id: first.id}})
+  updateCharacterPathClip(character, second.id, {
+    startMs: 4000,
+    endMs: 7000,
+    orient: null,
+  })
+  studio.transaction(({set}) => set(character.props.characterPathOrient, true))
+  expect(sample(4500)).toMatchObject({orient: true, clip: {id: second.id}})
+})
+
+test('export validates the clip at the start of a gap and every clip reached by the export', async () => {
+  const {sheet, character, paths} = await setup()
+  const [pathA, pathB] = paths
+  const first = addCharacterPathClip(character, {
+    pathKey: pathA!.pathKey,
+    startMs: 1000,
+    endMs: 3000,
+    orient: true,
+  })
+  const second = addCharacterPathClip(character, {
+    pathKey: pathB!.pathKey,
+    startMs: 4000,
+    endMs: 7000,
+    orient: false,
+  })
+  removePathFromRegistry(sheet, pathB!)
+  expect(
+    validateCharacterPathForExport(sheet, character.value, {
+      startMs: 3500,
+      endMs: 4000,
+    }),
+  ).toMatchObject({clipId: second.id})
+  removePathFromRegistry(sheet, pathA!)
+  expect(
+    validateCharacterPathForExport(sheet, character.value, {
+      startMs: 3500,
+      endMs: 3750,
+    }),
+  ).toMatchObject({clipId: first.id})
+  expect(
+    validateCharacterPathForExport(sheet, character.value, {
+      startMs: 4500,
+      endMs: 5000,
+    }),
+  ).toMatchObject({clipId: second.id})
 })

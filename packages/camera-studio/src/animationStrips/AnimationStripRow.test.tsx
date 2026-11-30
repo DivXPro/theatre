@@ -38,6 +38,8 @@ import {TextDecoder, TextEncoder} from 'util'
 import '../i18n'
 import {configureLibrary, getLibrary} from '../assetLibrary/library'
 import {StaticCatalogSource} from '../assetLibrary/staticCatalogSource'
+import {characterPathPropConfig} from '../characterPaths'
+import {CharacterPathClipDialog} from '../characterPaths/CharacterPathTrackRow'
 import {
   AnimationStripHeader,
   AnimationStripObjectActions,
@@ -278,9 +280,10 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
   setLanguage('en')
   const project = getProject('animation-strip-object-editor')
   await project.ready
-  const actor = project
-    .sheet('Scene')
-    .object('Actor', {animationTracks: animationTracksProp})
+  const actor = project.sheet('Scene').object('Actor', {
+    animationTracks: animationTracksProp,
+    ...characterPathPropConfig,
+  })
   const stop = onChange(actor.props.animationTracks, () => {})
   const container = document.body.appendChild(document.createElement('div'))
   const root = createRoot(container)
@@ -293,7 +296,11 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
     await act(async () =>
       root.render(
         <I18nProvider>
-          <AnimationStripObjectActions object={actor} canAddBone={false} />
+          <AnimationStripObjectActions
+            object={actor}
+            canAddBone={false}
+            canAddPath
+          />
         </I18nProvider>,
       ),
     )
@@ -306,6 +313,9 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
     expect(objectMenu).toBeTruthy()
     expect(objectMenu.textContent).toContain(
       translate('pg.strips.addObjectTrack'),
+    )
+    expect(objectMenu.textContent).toContain(
+      translate('pg.characterPath.addClip'),
     )
     expect(objectMenu.textContent).not.toContain(
       translate('pg.strips.addBoneTrack'),
@@ -327,7 +337,7 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
     await act(async () =>
       root.render(
         <I18nProvider>
-          <AnimationStripObjectActions object={actor} canAddBone />
+          <AnimationStripObjectActions object={actor} canAddBone canAddPath />
         </I18nProvider>,
       ),
     )
@@ -404,6 +414,89 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
     await act(async () => root.unmount())
     container.remove()
     stop()
+  }
+})
+
+test('opens the path clip dialog from the combined object track menu', async () => {
+  setLanguage('en')
+  const project = getProject('animation-strip-path-action')
+  await project.ready
+  const actor = project.sheet('Scene').object('Actor', {
+    animationTracks: animationTracksProp,
+    ...characterPathPropConfig,
+  })
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(
+        <I18nProvider>
+          <AnimationStripObjectActions
+            object={actor}
+            canAddBone={false}
+            canAddPath
+          />
+        </I18nProvider>,
+      ),
+    )
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button')!.click()
+      getCoreTicker().tick()
+    })
+    const item = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ).find(
+      (candidate) =>
+        candidate.textContent?.includes(translate('pg.characterPath.addClip')),
+    )!
+    expect(item).toBeDefined()
+    await act(async () => {
+      item.click()
+      getCoreTicker().tick()
+    })
+    const dialog = document.querySelector(
+      `dialog[aria-label="${translate('pg.characterPath.addClip')}"]`,
+    )
+    expect(dialog).toBeTruthy()
+    expect(dialog?.querySelector('[aria-label="Orientation"]')).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+  }
+})
+
+test('shows the model default when a path clip inherits its orientation', async () => {
+  setLanguage('en')
+  const project = getProject('path-clip-orientation-default')
+  await project.ready
+  const actor = project.sheet('Scene').object('Actor', characterPathPropConfig)
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  try {
+    await act(async () => {
+      getStudioSync()!.transaction(({set}) =>
+        set(actor.props.characterPathOrient, false),
+      )
+      root.render(
+        <CharacterPathClipDialog
+          object={actor}
+          supportsOrientation
+          onClose={() => {}}
+        />,
+      )
+    })
+    expect(container.textContent).toContain('Model default: Use model rotation')
+
+    await act(async () => {
+      getStudioSync()!.transaction(({set}) =>
+        set(actor.props.characterPathOrient, true),
+      )
+      getCoreTicker().tick()
+    })
+    expect(container.textContent).toContain('Model default: Orient along path')
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
   }
 })
 
