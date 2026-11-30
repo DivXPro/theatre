@@ -24,6 +24,7 @@ export const messages = {
   'workspace.timeline': 'Zeitleiste',
   'workspace.timeline.expand': 'Zeitleiste ausklappen',
   'workspace.timeline.collapse': 'Zeitleiste einklappen',
+  'workspace.timeline.removeProp': 'Aus der Zeitleiste entfernen',
   'workspace.goToStart': 'Zum Anfang',
   'workspace.play': 'Wiedergabe',
   'workspace.pause': 'Pause',

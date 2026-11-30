@@ -25,6 +25,7 @@ export const zhCN: Messages = {
   'workspace.timeline': '时间轴',
   'workspace.timeline.expand': '展开时间轴',
   'workspace.timeline.collapse': '收拢时间轴',
+  'workspace.timeline.removeProp': '从时间轴移除',
   'workspace.goToStart': '回到开头',
   'workspace.play': '播放',
   'workspace.pause': '暂停',

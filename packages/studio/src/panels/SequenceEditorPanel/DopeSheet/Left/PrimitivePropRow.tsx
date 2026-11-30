@@ -11,6 +11,8 @@ import React, {useCallback, useRef} from 'react'
 import styled from 'styled-components'
 import {useEditingToolsForSimplePropInDetailsPanel} from '@dreamerbird/studio/propEditors/useEditingToolsForSimpleProp'
 import {nextPrevCursorsTheme} from '@dreamerbird/studio/propEditors/NextPrevKeyframeCursors'
+import useContextMenu from '@dreamerbird/studio/uiComponents/simpleContextMenu/useContextMenu'
+import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
 import {
   BaseHeader,
   LeftRowContainer as BaseContainer,
@@ -151,6 +153,7 @@ const PrimitivePropRow: React.FC<{
   const curveAction = t(
     isSelected ? 'workspace.curves.remove' : 'workspace.curves.add',
   )
+  const removeFromTimeline = t('workspace.timeline.removeProp')
 
   const toggleSelect = useCallback(() => {
     const c = leaf.sheetObject.address
@@ -177,12 +180,28 @@ const PrimitivePropRow: React.FC<{
     leaf.pathToProp[leaf.pathToProp.length - 1]
   const isSelectable = true
 
-  const headRef = useRef<HTMLDivElement | null>(null)
+  const [headRef, headNode] = useRefAndState<HTMLDivElement | null>(null)
 
-  usePropHighlightMouseEnter(headRef.current, leaf)
+  usePropHighlightMouseEnter(headNode, leaf)
+
+  const [contextMenu] = useContextMenu(headNode, {
+    projectId: leaf.sheetObject.address.projectId,
+    items: () => [
+      {
+        type: 'normal',
+        label: removeFromTimeline,
+        callback: () => {
+          getStudio()!.publicApi.transaction(({unsequenceProp}) => {
+            unsequenceProp(pointerToProp)
+          })
+        },
+      },
+    ],
+  })
 
   return (
     <PrimitivePropRowContainer $depth={leaf.depth}>
+      {contextMenu}
       <PrimitivePropRowHead
         ref={headRef}
         $isEven={leaf.n % 2 === 0}

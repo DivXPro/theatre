@@ -22,6 +22,7 @@ export const messages = {
   'workspace.timeline': '타임라인',
   'workspace.timeline.expand': '타임라인 펼치기',
   'workspace.timeline.collapse': '타임라인 접기',
+  'workspace.timeline.removeProp': '타임라인에서 제거',
   'workspace.goToStart': '처음으로 이동',
   'workspace.play': '재생',
   'workspace.pause': '일시 정지',

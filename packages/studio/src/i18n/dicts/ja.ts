@@ -22,6 +22,7 @@ export const messages = {
   'workspace.timeline': 'タイムライン',
   'workspace.timeline.expand': 'タイムラインを展開',
   'workspace.timeline.collapse': 'タイムラインを折りたたむ',
+  'workspace.timeline.removeProp': 'タイムラインから削除',
   'workspace.goToStart': '先頭に移動',
   'workspace.play': '再生',
   'workspace.pause': '一時停止',

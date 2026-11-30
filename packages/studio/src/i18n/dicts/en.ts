@@ -28,6 +28,7 @@ export const en: Messages = {
   'workspace.timeline': 'Timeline',
   'workspace.timeline.expand': 'Expand timeline',
   'workspace.timeline.collapse': 'Collapse timeline',
+  'workspace.timeline.removeProp': 'Remove from timeline',
   'workspace.goToStart': 'Go to start',
   'workspace.play': 'Play',
   'workspace.pause': 'Pause',

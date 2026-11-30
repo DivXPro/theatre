@@ -22,6 +22,7 @@ export const messages = {
   'workspace.timeline': 'Шкала времени',
   'workspace.timeline.expand': 'Развернуть шкалу времени',
   'workspace.timeline.collapse': 'Свернуть шкалу времени',
+  'workspace.timeline.removeProp': 'Удалить со шкалы времени',
   'workspace.goToStart': 'В начало',
   'workspace.play': 'Воспроизвести',
   'workspace.pause': 'Пауза',

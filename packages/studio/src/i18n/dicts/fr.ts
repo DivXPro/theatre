@@ -24,6 +24,7 @@ export const messages = {
   'workspace.timeline': 'Chronologie',
   'workspace.timeline.expand': 'Déployer la timeline',
   'workspace.timeline.collapse': 'Replier la timeline',
+  'workspace.timeline.removeProp': 'Retirer de la timeline',
   'workspace.goToStart': 'Aller au début',
   'workspace.play': 'Lire',
   'workspace.pause': 'Mettre en pause',

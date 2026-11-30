@@ -22,6 +22,7 @@ export const messages = {
   'workspace.timeline': 'Línea de tiempo',
   'workspace.timeline.expand': 'Expandir la línea de tiempo',
   'workspace.timeline.collapse': 'Contraer la línea de tiempo',
+  'workspace.timeline.removeProp': 'Quitar de la línea de tiempo',
   'workspace.goToStart': 'Ir al inicio',
   'workspace.play': 'Reproducir',
   'workspace.pause': 'Pausar',
