@@ -10,6 +10,7 @@ const skillPath = resolve(skillDir, 'SKILL.md')
 const scriptPath = resolve(skillDir, 'scripts/scene-api.mjs')
 const docPaths = {
   skill: skillPath,
+  modeling: resolve(skillDir, 'references/modeling.md'),
   workflows: resolve(skillDir, 'references/workflows.md'),
   errors: resolve(skillDir, 'references/errors.md'),
   commands: resolve(skillDir, 'references/commands.md'),
@@ -96,6 +97,38 @@ test('all relative markdown links resolve', () => {
       )
     }
   }
+})
+
+test('modeling reference separates procedural saveModel from high-fidelity import', () => {
+  const content = readDoc(docPaths.modeling)
+  for (const required of [
+    'assets.saveModel',
+    'assets.importModel',
+    'build-model.mjs',
+    'meters',
+    'Y-up',
+    'shading',
+    '1 MiB',
+  ]) {
+    assert.ok(
+      content.includes(required),
+      `modeling.md must mention ${required}`,
+    )
+  }
+  const saveIdx = content.indexOf('assets.saveModel')
+  const importIdx = content.indexOf('assets.importModel')
+  assert.ok(
+    saveIdx !== -1 && importIdx !== -1 && saveIdx < importIdx,
+    'modeling.md must explain the saveModel path before the importModel fallback',
+  )
+  assert.ok(
+    markdownLinks(readDoc(skillPath)).includes('references/modeling.md'),
+    'SKILL.md must link to references/modeling.md',
+  )
+  assert.ok(
+    readDoc(docPaths.workflows).includes('build-model.mjs'),
+    'workflows.md must include the procedural model recipe',
+  )
 })
 
 test('every documented scene-api.mjs subcommand exists in --help', () => {

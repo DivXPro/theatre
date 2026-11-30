@@ -252,6 +252,35 @@ test('call emits json and reuses an explicit request id', async (t) => {
   })
 })
 
+test('call reads args from a file without a command-line size limit', async (t) => {
+  await withBridge(t, async ({baseUrl, state}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'scene-api-'))
+    const argsFile = join(dir, 'args.json')
+    writeFileSync(argsFile, JSON.stringify({assetId: 'from-file'}))
+    const runCli = makeRunCli(baseUrl)
+    const fileCall = await runCli([
+      'call',
+      'models.create',
+      '--args-file',
+      argsFile,
+      '--request-id',
+      'file-1',
+    ])
+    assert.equal(fileCall.code, 0)
+    assert.equal(fileCall.json.objectId, 'model:one')
+    assert.deepEqual(state.receivedRequestIds, ['file-1'])
+
+    const both = await runCli([
+      'call',
+      'models.create',
+      '{"assetId":"inline"}',
+      '--args-file',
+      argsFile,
+    ])
+    assert.equal(both.code, 2)
+  })
+})
+
 test('health returns the bridge status envelope result', async (t) => {
   await withBridge(t, async ({baseUrl}) => {
     const {code, json} = await makeRunCli(baseUrl)(['health'])

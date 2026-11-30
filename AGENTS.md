@@ -39,3 +39,9 @@ re-read whole files.
 After big code changes, refresh the graph with `graft build` (deterministic,
 no API key, $0).
 <!-- graft:end -->
+
+## Agent skills
+
+- Camera Studio scene operations, including procedural low/mid-poly model
+  authoring: read `.claude/skills/camera-studio-agent/SKILL.md` before using
+  the bridge.

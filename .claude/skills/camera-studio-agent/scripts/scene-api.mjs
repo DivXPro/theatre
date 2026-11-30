@@ -5,7 +5,7 @@
  * 用法:
  *   scene-api.mjs health
  *   scene-api.mjs schema [command]
- *   scene-api.mjs call <name> <json-args> [--request-id id]
+ *   scene-api.mjs call <name> <json-args|--args-file path|-> [--request-id id]
  *   scene-api.mjs upload <path> [--mime type]
  *   scene-api.mjs job <jobId>
  *   scene-api.mjs wait <jobId> [--interval-ms n] [--timeout-ms n]
@@ -22,7 +22,7 @@
 
 import {randomUUID} from 'node:crypto'
 import {createReadStream, createWriteStream} from 'node:fs'
-import {stat, rename, unlink} from 'node:fs/promises'
+import {readFile, stat, rename, unlink} from 'node:fs/promises'
 import {basename} from 'node:path'
 import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
@@ -180,6 +180,19 @@ async function cmdCall(name, argsJson, requestId) {
   })
 }
 
+async function readArgsFile(path) {
+  if (path === '-') {
+    const chunks = []
+    for await (const chunk of process.stdin) chunks.push(chunk)
+    return Buffer.concat(chunks).toString('utf8')
+  }
+  try {
+    return await readFile(path, 'utf8')
+  } catch {
+    throw new CliError('INVALID_ARGUMENT', `cannot read args file: ${path}`, 2)
+  }
+}
+
 async function cmdUpload(filePath, mime) {
   let size
   try {
@@ -296,7 +309,7 @@ const HELP = `scene-api — camera-studio Agent HTTP 客户端
 用法:
   scene-api.mjs health
   scene-api.mjs schema [command]
-  scene-api.mjs call <name> <json-args> [--request-id id]
+  scene-api.mjs call <name> <json-args|--args-file path|-> [--request-id id]
   scene-api.mjs upload <path> [--mime type]
   scene-api.mjs job <jobId>
   scene-api.mjs wait <jobId> [--interval-ms n] [--timeout-ms n]
@@ -336,11 +349,21 @@ async function main() {
     }
     case 'call': {
       const {flags, positional} = parseFlags(rest, {
-        valueFlags: ['request-id'],
+        valueFlags: ['request-id', 'args-file'],
       })
-      const [name, argsJson] = positional
-      if (!name || argsJson === undefined) {
-        throw usage('call requires: <name> <json-args>')
+      const [name, inlineArgs] = positional
+      if (!name) {
+        throw usage('call requires: <name> <json-args|--args-file path|->')
+      }
+      if (inlineArgs !== undefined && flags['args-file'] !== undefined) {
+        throw usage('call accepts either <json-args> or --args-file, not both')
+      }
+      const argsJson =
+        flags['args-file'] === undefined
+          ? inlineArgs
+          : await readArgsFile(flags['args-file'])
+      if (argsJson === undefined) {
+        throw usage('call requires: <name> <json-args|--args-file path|->')
       }
       result = await cmdCall(name, argsJson, flags['request-id'])
       break

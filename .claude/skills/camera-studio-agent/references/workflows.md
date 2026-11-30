@@ -47,6 +47,68 @@ Verify: step 5 returns `mounted: true` and `props` reflects the requested positi
 
 Stop when: upload fails (fix the path/mime, do not continue); `wait` exits non-zero (read the job `error` from stderr, do not place the model); `models.create` returns `REVISION_CONFLICT` (re-read the snapshot and retry once with the fresh revision); `models.create` returns `RESOURCE_LOAD_FAILED` (the imported data is unusable — stop, do not retry blindly).
 
+## 1b. Create a low/mid-poly model from a recipe
+
+Goal: build a new stylized model from shapes, save it as an asset, place it, and verify it is mounted. Use this path only for low/mid-poly assets that can be described with a recipe; high-fidelity sculpts and textured assets belong in [1. Import a GLB and place the model](#1-import-a-glb-and-place-the-model).
+
+Prerequisite reads: [modeling.md](modeling.md) for the shape catalog, units, and budget rules; then `scene.getSnapshot` for the current revision.
+
+Recipe (`tree.json`):
+
+```json
+{
+  "name": "Stylized Tree",
+  "parts": [
+    {
+      "name": "trunk",
+      "shape": "cylinder",
+      "radiusTop": 0.12,
+      "radiusBottom": 0.2,
+      "height": 1.2,
+      "radialSegments": 10,
+      "color": "#6b4a2f",
+      "position": {"x": 0, "y": 0.6, "z": 0}
+    },
+    {
+      "name": "crown",
+      "shape": "icosahedron",
+      "radius": 0.85,
+      "detail": 1,
+      "shading": "flat",
+      "color": "#4f8a4b",
+      "position": {"x": 0, "y": 1.85, "z": 0}
+    }
+  ]
+}
+```
+
+Commands:
+
+```bash
+# 1. Build the assets.saveModel args. Fails on bad fields or oversized output.
+node .claude/skills/camera-studio-agent/scripts/build-model.mjs \
+  ./tree.json --out ./tree.args.json
+
+# 2. Save the mesh as an asset
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call \
+  assets.saveModel --args-file ./tree.args.json
+
+# 3. Wait for the terminal state; the result id is the asset id
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs wait <jobId>
+
+# 4. Place the model (use the revision from your snapshot read)
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call models.create \
+  '{"assetId":"<assetId>","position":{"x":0,"y":0,"z":0},"expectedRevision":<revision>}'
+
+# 5. Verify by reading back
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call objects.get \
+  '{"objectId":"<model:...>"}'
+```
+
+Verify: step 5 returns `mounted: true`, and the model is readable from the expected camera angle.
+
+Stop when: `build-model.mjs` exits non-zero (`INVALID_ARGUMENT` means fix the recipe; `MODEL_TOO_LARGE` means reduce segments or split the model — do not retry unchanged); the `assets.saveModel` job fails (read the job `error`, do not place a missing asset); `models.create` returns `REVISION_CONFLICT` (re-read and retry once with the fresh revision).
+
 ## 2. Pose, gesture, and animation
 
 Goal: put a placed model into a library pose with a hand gesture, then start an animation and confirm it actually loaded.

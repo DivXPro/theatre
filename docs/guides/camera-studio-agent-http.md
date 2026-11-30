@@ -199,6 +199,8 @@ Content-Type: application/json
 
 返回 HTTP 202 后轮询 `GET /v1/jobs/<jobId>`。成功后取 `result.id`，再用 `models.create` 放置到当前场景。网格的变换和单位见 [浏览器 API](camera-studio-agent-js-api.md#保存-agent-生成的模型)。HTTP 请求沿用桥接的命令大小限制，默认 1 MiB。
 
+低/中模、风格化形状可以从配方生成:用 `camera-studio-agent` skill 的 `references/modeling.md` 和 `scripts/build-model.mjs` 产出 `assets.saveModel` 参数，脚本会按 1 MiB 命令上限检查序列化大小。高保真、带 UV/贴图/蒙皮的模型应走 `assets.importModel` 导入 GLB/FBX。
+
 ## 7. 文件:fileId 上传与下载
 
 模型导入两步走(二进制不进 JSON、不经 WebSocket):

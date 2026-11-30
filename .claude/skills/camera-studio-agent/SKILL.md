@@ -1,6 +1,6 @@
 ---
 name: camera-studio-agent
-description: Use when an agent needs to inspect or operate a camera-studio scene through its HTTP API, including models, assets, poses, gestures, animation strips, character paths, Fullbody IK, manga viewport, cameras, sequence keyframes, and exports.
+description: Use when an agent needs to inspect or operate a camera-studio scene through its HTTP API, including models, procedural low/mid-poly models, assets, poses, gestures, animation strips, character paths, Fullbody IK, manga viewport, cameras, sequence keyframes, and exports.
 ---
 
 # Camera Studio Agent
@@ -28,11 +28,13 @@ Require `CAMERA_STUDIO_API_URL` and `CAMERA_STUDIO_TOKEN` from the deployer. The
 - Edit Fullbody IK: start a pose session, list its control points, set a world-space target, then commit or cancel.
 - Set manga mode, shadows, halftone, or name labels: use `view.setRendering`, then read back `view.getRendering`.
 - Import an asset: upload, `assets.importModel`, then `wait`.
+- Create a new low/mid-poly stylized model: write a recipe for [references/modeling.md](references/modeling.md), run `scripts/build-model.mjs`, then `assets.saveModel`.
 - Save generated triangle meshes as a single model asset: `assets.saveModel`, then `wait`.
+- Rebuild a high-fidelity sculpt or textured asset with primitives: stop and use `assets.importModel` with GLB/GLTF/FBX instead.
 - Place a model: `models.create` with the ID of a saved or imported model.
 - Retry a write after transport failure: reuse the original requestId.
 - Read after writing. A job acceptance or resource loading state is not final success.
 
 ## Recipes and failures
 
-Read [references/workflows.md](references/workflows.md) for end-to-end recipes and [references/errors.md](references/errors.md) for recovery rules.
+Read [references/modeling.md](references/modeling.md) for shape recipes and modeling limits, [references/workflows.md](references/workflows.md) for end-to-end recipes, and [references/errors.md](references/errors.md) for recovery rules.

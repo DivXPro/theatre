@@ -246,6 +246,8 @@ async function importPicked(file: File): Promise<void> {
 
 先等待 `api.jobs.get({jobId})` 返回 `succeeded`，再将结果中的 `result.id` 传给 `api.models.create({assetId, position})`，即可在当前场景放置整个模型。以后连接到使用同一资产库的场景时，也可以用这个资产 ID 再次放置。保存需要宿主配置可写资产库。
 
+低/中模、风格化形状可以用 `camera-studio-agent` skill 的 `references/modeling.md` 和 `scripts/build-model.mjs` 从配方生成 `saveModel` 参数；高保真、带 UV/贴图/蒙皮的模型仍应走 `assets.importModel` 导入 GLB/GLTF/FBX，不要用程序化网格重建。
+
 ## 9. dispose / remount:会话生命周期
 
 - **卸载宿主组件**(路由切走)= 会话拆解:挂起的 `ready`、在途命令、挂载等待与
