@@ -2,19 +2,11 @@ import {__private} from '@dreamerbird/core'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {HistoricPositionalSequence} from '@dreamerbird/core/types/private/core'
 import type {SerializablePrimitive} from '@dreamerbird/core/types/public'
-import {Atom, getPointerParts} from '@dreamerbird/dataverse'
+import {getPointerParts} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
 import getStudio from '@dreamerbird/studio/getStudio'
 import {encodePathToProp} from '@dreamerbird/utils/pathToProp'
 import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
-
-export const focusedProperty = new Atom<
-  | {
-      object: SheetObject
-      key: string
-    }
-  | undefined
->(undefined)
 
 export function togglePropertyKeyframe<T extends SerializablePrimitive>(
   obj: SheetObject,

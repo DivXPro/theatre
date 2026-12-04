@@ -16,6 +16,10 @@ const ActionButtonContainer = styled.div`
   flex-direction: column;
   gap: 4px;
   padding: 8px;
+
+  &:empty {
+    display: none;
+  }
 `
 
 const ActionButton = styled.button`

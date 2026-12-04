@@ -29,77 +29,72 @@ import {collapsedMap} from './collapsedMap'
 import useChordial from '@dreamerbird/studio/uiComponents/chordial/useChodrial'
 import {__private} from '@dreamerbird/core'
 import {usePropLabel, useT} from '@dreamerbird/studio/i18n'
-import {PropertyKeyframeField} from '@dreamerbird/studio/propEditors/PropertyKeyframeButton'
+import {KeyframeControlSlot} from '@dreamerbird/studio/propEditors/NextPrevKeyframeCursors'
+import {PropertyNumberField} from './PropertyNumberField'
 
 const {isPropConfigComposite} = __private.propTypeUtils
 
 const Container = styled.div`
   --step: 8px;
-  --left-pad: 8px;
+  --left-pad: 4px;
   ${pointerEventsAutoInNormalMode};
 
   &[data-section='true'] {
-    margin: 6px 0;
-    padding-bottom: 5px;
-    border: 1px solid var(--theatre-panel-border);
-    border-radius: 9px;
-    background: var(--theatre-panel-bg-95);
+    margin-top: 4px;
+    border-top: 1px solid var(--theatre-panel-border);
+  }
+`
+
+const PropertyList = styled.div`
+  &[data-root='true'] > :first-child {
+    margin-top: 0;
+    border-top: 0;
   }
 `
 
 const Header = styled.div`
-  height: 30px;
-  display: flex;
-  align-items: stretch;
-  position: relative;
-`
-
-const Padding = styled.div`
-  padding-left: ${rowIndentationFormulaCSS};
-  display: flex;
-  align-items: center;
-  width: 100%;
-  overflow: hidden;
-`
-
-const ControlIndicators = styled.div`
-  flex-shrink: 0;
-`
-
-const PropName = deriver(styled.div<{$isHighlighted: PropHighlighted}>`
-  min-width: 0;
-  margin-left: 4px;
-  cursor: default;
-  height: 100%;
+  min-height: var(--detail-row-height);
+  padding-inline-start: ${rowIndentationFormulaCSS};
   display: flex;
   align-items: center;
   gap: 4px;
+`
+
+const PropName = deriver(styled.div<{$isHighlighted: PropHighlighted}>`
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  cursor: default;
   user-select: none;
-  &:hover {
-    color: var(--theatre-text-primary);
-  }
-  overflow: hidden;
 
   > span {
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  ${() => propNameTextCSS};
+  ${propNameTextCSS};
+  font-weight: 500;
+  text-shadow: none;
+
+  &:hover {
+    color: var(--theatre-text-primary);
+  }
 `)
 
 const CollapseIcon = styled.button<{$isCollapsed: boolean}>`
   width: 25px;
   height: 25px;
-  margin-left: auto;
-  margin-right: 3px;
+  margin-inline-end: 2px;
   padding: 0;
   flex: none;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: var(--theatre-text-muted);
   cursor: pointer;
@@ -117,18 +112,16 @@ const CollapseIcon = styled.button<{$isCollapsed: boolean}>`
 `
 
 const PropertySection = styled.details`
-  margin: 5px 0;
-  padding-bottom: 4px;
-  border: 1px solid var(--theatre-panel-border);
-  border-radius: 9px;
-  background: var(--theatre-panel-bg-95);
+  margin-top: 4px;
+  border-top: 1px solid var(--theatre-panel-border);
 
   > summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    min-height: 29px;
-    padding: 0 8px;
+    min-height: var(--detail-row-height);
+    padding-inline: 4px 8px;
+    color: var(--theatre-text-primary);
     font-weight: 600;
     cursor: pointer;
   }
@@ -138,18 +131,17 @@ const PropertySection = styled.details`
   &[open] > summary svg {
     transform: rotate(90deg);
   }
+  > summary svg {
+    color: var(--theatre-text-muted);
+  }
   > summary:focus-visible {
     outline: 1px solid var(--theatre-accent);
-    border-radius: 7px;
+    border-radius: 4px;
   }
 `
 
 const transformKeys = ['position', 'rotation', 'scale']
 const lensKeys = ['fov', 'zoom', 'near', 'far']
-
-const SubProps = styled.div<{$depth: number; $lastSubIsComposite: boolean}>`
-  /* padding: ${(props) => (props.$lastSubIsComposite ? 0 : '4px')} 0; */
-`
 
 const isVectorProp = memoizeFn((propConfig: PropTypeConfig_Compound<any>) => {
   const props = Object.entries(propConfig.props)
@@ -168,11 +160,10 @@ function VectorComponentEditor<TPropTypeConfig extends PropTypeConfig_Number>({
   pointerToProp,
   obj,
   axis,
-  label,
 }: Pick<
   IDetailSimplePropEditorProps<TPropTypeConfig>,
   'obj' | 'pointerToProp' | 'propConfig'
-> & {axis: string; label: string}) {
+> & {axis: string}) {
   const editingTools = useEditingToolsForSimplePropInDetailsPanel(
     pointerToProp,
     obj,
@@ -180,29 +171,22 @@ function VectorComponentEditor<TPropTypeConfig extends PropTypeConfig_Number>({
   )
 
   return (
-    <PropertyKeyframeField
-      object={obj}
-      pointer={pointerToProp}
-      axis={axis}
-      label={label}
-    >
+    <PropertyNumberField axis={axis}>
       <NumberPropEditor
         editingTools={editingTools}
         propConfig={propConfig}
         value={editingTools.value}
         obj={obj}
       />
-    </PropertyKeyframeField>
+    </PropertyNumberField>
   )
 }
 
 const InputContainer = styled.div`
   display: flex;
   align-items: center;
-  justify-content: stretch;
   gap: 4px;
-  padding: 0 6px 1px;
-  box-sizing: border-box;
+  padding: 0 6px 2px;
 `
 
 export type ICompoundPropDetailEditorProps<
@@ -214,6 +198,69 @@ export type ICompoundPropDetailEditorProps<
   visualIndentation: number
 }
 
+function CompoundPropHeader<
+  TPropTypeConfig extends PropTypeConfig_Compound<any>,
+>({
+  pointerToProp,
+  obj,
+  propConfig,
+  visualIndentation,
+  isVector,
+  isCollapsed,
+  onToggle,
+}: ICompoundPropDetailEditorProps<TPropTypeConfig> & {
+  isVector: boolean
+  isCollapsed: boolean
+  onToggle: () => void
+}) {
+  const t = useT()
+  const pathToProp = getPointerParts(pointerToProp).path
+  const label = usePropLabel(propConfig.label) ?? String(last(pathToProp))
+  const tools = useEditingToolsForCompoundProp(
+    pointerToProp as $FixMe,
+    obj,
+    propConfig,
+  )
+  const isPropHighlightedD = useMemo(
+    () =>
+      whatPropIsHighlighted.getIsPropHighlightedD({
+        ...obj.address,
+        pathToProp,
+      }),
+    [pointerToProp],
+  )
+  const {targetRef} = useChordial(
+    () => ({
+      title: ['obj', 'props', ...pathToProp].join('.'),
+      items: tools.contextMenuItems,
+    }),
+    obj.address.projectId,
+  )
+
+  return (
+    <Header style={{'--depth': visualIndentation - 1} as React.CSSProperties}>
+      <PropName $isHighlighted={isPropHighlightedD} ref={targetRef}>
+        <span>{label}</span>
+      </PropName>
+      {!isVector && (
+        <KeyframeControlSlot>{tools.controlIndicators}</KeyframeControlSlot>
+      )}
+      <CollapseIcon
+        type="button"
+        $isCollapsed={isCollapsed}
+        aria-expanded={!isCollapsed}
+        aria-label={label}
+        title={t(
+          isCollapsed ? 'workspace.track.expand' : 'workspace.track.collapse',
+        )}
+        onClick={onToggle}
+      >
+        <HiOutlineChevronRight />
+      </CollapseIcon>
+    </Header>
+  )
+}
+
 function DetailCompoundPropEditor<
   TPropTypeConfig extends PropTypeConfig_Compound<any>,
 >({
@@ -223,9 +270,8 @@ function DetailCompoundPropEditor<
   visualIndentation,
 }: ICompoundPropDetailEditorProps<TPropTypeConfig>) {
   const t = useT()
-  const propName =
-    usePropLabel(propConfig.label) ??
-    (last(getPointerParts(pointerToProp).path) as string)
+  const isRoot = visualIndentation === 1
+  const isVector = !isRoot && isVectorProp(propConfig)
 
   const allSubs = Object.entries(propConfig.props).filter(
     ([, conf]) => !conf.hidden,
@@ -237,46 +283,18 @@ function DetailCompoundPropEditor<
     ([_, conf]) => !isPropConfigComposite(conf),
   )
 
-  const tools = useEditingToolsForCompoundProp(
-    pointerToProp as $FixMe,
-    obj,
-    propConfig,
-  )
-
-  // 根 compound(对象本身的属性树)没有 propName,回退到收编的"Props/属性"
-  const label: string = propName || t('detailPanel.propsRoot')
-
-  const lastSubPropIsComposite = compositeSubs.length > 0
-
-  const isPropHighlightedD = useMemo(
-    () =>
-      whatPropIsHighlighted.getIsPropHighlightedD({
-        ...obj.address,
-        pathToProp: getPointerParts(pointerToProp).path,
-      }),
-    [pointerToProp],
-  )
-
-  // isVectorProp is already memoized, so no need to wrap this in `useMemo()`
-  const isVector = isVectorProp(propConfig)
-
   const isCollapsedAtom = useMemo(() => {
-    if (!collapsedMap.has(pointerToProp)) {
-      collapsedMap.set(pointerToProp, new Atom(isVector))
-    }
-    return collapsedMap.get(pointerToProp)!
-  }, [pointerToProp])
+    if (isRoot) return undefined
+    const existing = collapsedMap.get(pointerToProp)
+    if (existing) return existing
+    const atom = new Atom(isVector)
+    collapsedMap.set(pointerToProp, atom)
+    return atom
+  }, [pointerToProp, isRoot, isVector])
 
   const isCollapsed = usePrism(() => {
-    return isCollapsedAtom ? val(isCollapsedAtom.pointer) : isVector
-  }, [isCollapsedAtom, isVector])
-
-  const {targetRef} = useChordial(() => {
-    const title = ['obj', 'props', ...getPointerParts(pointerToProp).path].join(
-      '.',
-    )
-    return {title, items: tools.contextMenuItems}
-  }, obj.address.projectId)
+    return isCollapsedAtom ? val(isCollapsedAtom.pointer) : false
+  }, [isCollapsedAtom])
 
   const renderSub = ([key, config]: (typeof allSubs)[number]) => (
     <DeterminePropEditorForDetail
@@ -298,17 +316,16 @@ function DetailCompoundPropEditor<
       </PropertySection>
     )
   const ordered = [...nonCompositeSubs, ...compositeSubs]
-  const transform =
-    visualIndentation === 1
-      ? compositeSubs.filter(
-          ([key, config]) =>
-            transformKeys.includes(key) &&
-            config.type === 'compound' &&
-            isVectorProp(config),
-        )
-      : []
+  const transform = isRoot
+    ? compositeSubs.filter(
+        ([key, config]) =>
+          transformKeys.includes(key) &&
+          config.type === 'compound' &&
+          isVectorProp(config),
+      )
+    : []
   const lens =
-    visualIndentation === 1 && nonCompositeSubs.some(([key]) => key === 'fov')
+    isRoot && nonCompositeSubs.some(([key]) => key === 'fov')
       ? nonCompositeSubs.filter(([key]) => lensKeys.includes(key))
       : []
   const grouped = new Set([...transform, ...lens])
@@ -316,29 +333,17 @@ function DetailCompoundPropEditor<
 
   return (
     <Container data-section={visualIndentation === 2 && !isVector}>
-      <Header
-        // @ts-ignore
-        style={{'--depth': visualIndentation - 1}}
-      >
-        <Padding>
-          <ControlIndicators>{tools.controlIndicators}</ControlIndicators>
-
-          <PropName $isHighlighted={isPropHighlightedD} ref={targetRef}>
-            <span>{label}</span>
-          </PropName>
-          <CollapseIcon
-            type="button"
-            $isCollapsed={isCollapsed}
-            aria-expanded={!isCollapsed}
-            aria-label={label}
-            onClick={() => {
-              isCollapsedAtom.set(!isCollapsedAtom.get())
-            }}
-          >
-            <HiOutlineChevronRight />
-          </CollapseIcon>
-        </Padding>
-      </Header>
+      {isCollapsedAtom && (
+        <CompoundPropHeader
+          pointerToProp={pointerToProp}
+          obj={obj}
+          propConfig={propConfig}
+          visualIndentation={visualIndentation}
+          isVector={isVector}
+          isCollapsed={isCollapsed}
+          onToggle={() => isCollapsedAtom.set(!isCollapsedAtom.get())}
+        />
+      )}
       {isVector && isCollapsed && (
         <InputContainer>
           {[...allSubs].map(([subPropKey, subPropConfig]) => {
@@ -346,7 +351,6 @@ function DetailCompoundPropEditor<
               <VectorComponentEditor
                 key={'prop-' + subPropKey}
                 axis={subPropKey}
-                label={`${label} ${subPropKey.toUpperCase()}`}
                 // @ts-ignore
                 propConfig={subPropConfig}
                 pointerToProp={
@@ -360,16 +364,14 @@ function DetailCompoundPropEditor<
       )}
 
       {!isCollapsed && (
-        <SubProps
-          // @ts-ignore
-          style={{'--depth': visualIndentation}}
-          $depth={visualIndentation}
-          $lastSubIsComposite={lastSubPropIsComposite}
+        <PropertyList
+          data-root={isRoot}
+          style={{'--depth': visualIndentation} as React.CSSProperties}
         >
           {renderSection(t('workspace.transform'), transform)}
           {renderSection(t('workspace.lens'), lens)}
           {other.map(renderSub)}
-        </SubProps>
+        </PropertyList>
       )}
     </Container>
   )

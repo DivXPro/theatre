@@ -25,29 +25,25 @@ export type NearbyKeyframesControls = {
   }
 }
 
+const cursorWidth = 13
+
+export const KeyframeControlSlot = styled.div`
+  display: grid;
+  place-items: center;
+  flex: 0 0 ${cursorWidth * 3}px;
+  min-width: 0;
+`
+
 const Container = styled.div`
   display: flex;
-  justify-content: center;
   align-items: center;
-  margin-left: 2px;
-  border-radius: 5px;
-  opacity: 0.7;
-
-  &:hover {
-    opacity: 1;
-    background: var(--theatre-input-bg);
-  }
 `
 
 const Button = styled.div`
   display: grid;
   place-items: center;
-  flex: 0 0 13px;
-  width: 13px;
+  width: ${cursorWidth}px;
   height: 20px;
-  background: none;
-  border: 0;
-  outline: none;
   cursor: pointer;
 `
 
@@ -70,8 +66,8 @@ const CurButton = styled(Button)<{
     props.$presence === PresenceFlag.Primary
       ? 'var(--theatre-ui-text, white)'
       : props.$isOn
-        ? nextPrevCursorsTheme.onColor
-        : nextPrevCursorsTheme.offColor};
+        ? 'var(--theatre-ui-keyframe-selected, #e0c917)'
+        : 'var(--theatre-text-muted)'};
 `
 
 const pointerEventsNone = css`
@@ -82,12 +78,15 @@ const PrevOrNextButton = styled(Button)<{
   $available: boolean
   $flag: PresenceFlag | undefined
 }>`
+  visibility: ${(props) => (props.$available ? 'visible' : 'hidden')};
   color: ${(props) =>
     props.$flag === PresenceFlag.Primary
       ? 'var(--theatre-ui-text, white)'
-      : props.$available
-        ? nextPrevCursorsTheme.onColor
-        : nextPrevCursorsTheme.offColor};
+      : 'var(--theatre-text-muted)'};
+
+  &:hover {
+    color: var(--theatre-ui-keyframe-selected, #e0c917);
+  }
 
   ${(props) =>
     props.$available ? pointerEventsAutoInNormalMode : pointerEventsNone};

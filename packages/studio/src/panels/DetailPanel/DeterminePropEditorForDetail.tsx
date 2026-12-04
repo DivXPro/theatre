@@ -15,10 +15,8 @@ import DetailSimplePropEditor from './DeterminePropEditorForDetail/DetailSimpleP
 /**
  * Given a propConfig, this function gives the corresponding prop editor for
  * use in the details panel. {@link DeterminePropEditorForKeyframe} does the
- * same thing for the dope sheet inline prop editor on a keyframe. The main difference
- * between this function and {@link DeterminePropEditorForKeyframe} is that this
- * one shows prop editors *with* keyframe navigation controls (that look
- * like `< ・ >`).
+ * same thing for the dope sheet inline prop editor on a keyframe. The details
+ * panel shows aggregate keyframe navigation for property groups.
  *
  * @param p - propConfig object for any type of prop.
  */
@@ -42,7 +40,7 @@ const DeterminePropEditorForDetail: React.FC<
     return <></>
   } else {
     // 配置声明了 editor 且宿主已注册 → 用宿主编辑器渲染值区域;属性行
-    // 外壳(打帧钮/帧导航/右键菜单)不变。未注册(宿主未启动/已卸载)
+    // 外壳(属性名/右键菜单)不变。未注册(宿主未启动/已卸载)
     // 静默回落内置编辑器,数据不受影响
     const PropEditor =
       getCustomPropEditor(propConfig.editor) ??
