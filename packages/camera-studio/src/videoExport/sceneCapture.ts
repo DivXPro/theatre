@@ -186,6 +186,7 @@ export function beginExportSceneState(
 export class ExportFrameRenderer {
   private readonly target: WebGLRenderTarget
   private readonly pixels: Uint8Array
+  private readonly rowScratch: Uint8Array
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -201,9 +202,13 @@ export class ExportFrameRenderer {
     })
     this.target.texture.colorSpace = SRGBColorSpace
     this.pixels = new Uint8Array(width * height * 4)
+    this.rowScratch = new Uint8Array(width * 4)
   }
 
-  /** 渲染当前 scene/camera,返回从上到下的 RGBA8 像素 */
+  /**
+   * 渲染当前 scene/camera,返回从上到下的 RGBA8 像素。
+   * 返回的缓冲由本渲染器复用,只在下一次 render() 前有效。
+   */
   render(scene: Scene, camera: Camera): Uint8Array {
     const prevTarget = this.renderer.getRenderTarget()
     try {
@@ -220,7 +225,8 @@ export class ExportFrameRenderer {
     } finally {
       this.renderer.setRenderTarget(prevTarget)
     }
-    return flipRows(this.pixels, this.width, this.height)
+    flipRowsInPlace(this.pixels, this.height, this.rowScratch)
+    return this.pixels
   }
 
   dispose(): void {
@@ -228,20 +234,20 @@ export class ExportFrameRenderer {
   }
 }
 
-function flipRows(
+function flipRowsInPlace(
   pixels: Uint8Array,
-  width: number,
   height: number,
-): Uint8Array {
-  const out = new Uint8Array(pixels.length)
-  const rowBytes = width * 4
-  for (let y = 0; y < height; y++) {
-    out.set(
-      pixels.subarray((height - 1 - y) * rowBytes, (height - y) * rowBytes),
-      y * rowBytes,
-    )
+  rowScratch: Uint8Array,
+): void {
+  const rowBytes = rowScratch.length
+  const rowsToSwap = Math.floor(height / 2)
+  for (let rowIndex = 0; rowIndex < rowsToSwap; rowIndex++) {
+    const top = rowIndex * rowBytes
+    const bottom = (height - 1 - rowIndex) * rowBytes
+    rowScratch.set(pixels.subarray(top, top + rowBytes))
+    pixels.copyWithin(top, bottom, bottom + rowBytes)
+    pixels.set(rowScratch, bottom)
   }
-  return out
 }
 
 function create2DCanvas(width: number, height: number): AnyCanvas {
@@ -310,11 +316,12 @@ export function drawPixels(
   if (!context) {
     throw new AgentApiError('CAPABILITY_UNAVAILABLE', '2D canvas 上下文不可用')
   }
-  context.putImageData(
-    new ImageData(new Uint8ClampedArray(pixels), width, height),
-    0,
-    0,
+  const data = new Uint8ClampedArray(
+    pixels.buffer,
+    pixels.byteOffset,
+    pixels.byteLength,
   )
+  context.putImageData(new ImageData(data, width, height), 0, 0)
 }
 
 export async function encodePng(

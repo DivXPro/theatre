@@ -14,6 +14,7 @@ import {registerEditorOnly} from '../editorOnly'
 import {
   beginExportSceneState,
   createVideoFrameCanvas,
+  drawPixels,
   ExportFrameRenderer,
 } from './sceneCapture'
 import type {ResolvedRenderOptions} from './previsTypes'
@@ -213,8 +214,41 @@ describe('ExportFrameRenderer', () => {
     expect(readHeight).toBe(3)
     expect(pixels[0]).toBe(2) // 原最后一行翻到第一行
     expect(pixels[7 * 4 * 2]).toBe(0)
+    const reused = frameRenderer.render(scene, camera)
+    expect(reused).toBe(pixels)
+    expect(reused[0]).toBe(2)
     expect(fake.target).toBe(null)
     frameRenderer.dispose()
+  })
+})
+
+describe('drawPixels', () => {
+  test('复用传入的像素内存构造 ImageData', () => {
+    const originalImageData = globalThis.ImageData
+    globalThis.ImageData = class {
+      constructor(
+        public data: Uint8ClampedArray,
+        public width: number,
+        public height: number,
+      ) {}
+    } as typeof ImageData
+    const putImageData = jest.fn()
+    const canvas = {
+      getContext: () => ({putImageData}),
+    } as unknown as OffscreenCanvas
+    const pixels = new Uint8Array(2 * 4)
+    pixels.set([1, 2, 3, 4, 5, 6, 7, 8])
+    try {
+      drawPixels(canvas, pixels, 2, 1)
+    } finally {
+      globalThis.ImageData = originalImageData
+    }
+    const imageData = putImageData.mock.calls[0]![0] as ImageData
+    expect(imageData.data.buffer).toBe(pixels.buffer)
+    expect(imageData.data.byteOffset).toBe(pixels.byteOffset)
+    expect(imageData.data.length).toBe(pixels.length)
+    expect(imageData.width).toBe(2)
+    expect(imageData.height).toBe(1)
   })
 })
 

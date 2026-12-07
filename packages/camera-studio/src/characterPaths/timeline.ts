@@ -40,6 +40,9 @@ export class CharacterPathClipRangeError extends Error {
 
 const emptyTimeline = (): CharacterPathTimeline => ({version: 1, clips: []})
 
+const PARSE_CACHE_LIMIT = 64
+const parseCache = new Map<string, CharacterPathTimelineState>()
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -98,10 +101,27 @@ export function sortCharacterPathClips(
   return [...clips].sort((left, right) => left.startMs - right.startMs)
 }
 
+/**
+ * 解析路径片段。结果按原始字符串缓存,调用方不得修改返回对象。
+ */
 export function parseCharacterPathTimeline(
   raw: string | undefined,
 ): CharacterPathTimelineState {
   if (!raw?.trim()) return {kind: 'empty', document: emptyTimeline()}
+  const cached = parseCache.get(raw)
+  if (cached) return cached
+  const state = parseCharacterPathTimelineUncached(raw)
+  if (parseCache.size >= PARSE_CACHE_LIMIT) {
+    const oldest = parseCache.keys().next().value
+    if (oldest !== undefined) parseCache.delete(oldest)
+  }
+  parseCache.set(raw, state)
+  return state
+}
+
+function parseCharacterPathTimelineUncached(
+  raw: string,
+): CharacterPathTimelineState {
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
