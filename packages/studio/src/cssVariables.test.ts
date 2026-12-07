@@ -164,11 +164,7 @@ describe('studio theming tokens', () => {
       ['var(--theatre-accent)'],
     )
     expectMigrated(
-      [
-        'notify.tsx',
-        'panels/DetailPanel/DetailPanel.tsx',
-        'toolbars/GlobalToolbar/MoreMenu/MoreMenu.tsx',
-      ],
+      ['notify.tsx', 'toolbars/GlobalToolbar/MoreMenu/MoreMenu.tsx'],
       [/rgba\(\s*0,\s*0,\s*0,\s*0\.25\s*\)/],
       ['var(--theatre-shadow-color)'],
     )

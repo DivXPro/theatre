@@ -1,11 +1,9 @@
-import {transparentize} from 'polished'
 import React from 'react'
 import styled from 'styled-components'
 import getStudio from '@dreamerbird/studio/getStudio'
 import type {PathToProp} from '@dreamerbird/utils/pathToProp'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {PropTypeConfig} from '@dreamerbird/core/types/public'
-import {nextPrevCursorsTheme} from './NextPrevKeyframeCursors'
 import {__private} from '@dreamerbird/core'
 import {
   isProjectReadOnly,
@@ -13,37 +11,21 @@ import {
 } from '@dreamerbird/studio/projectUserEditing'
 const {isPropConfigComposite, iteratePropType} = __private.propTypeUtils
 
-const theme = {
-  defaultState: {
-    color: transparentize(0.95, `#C4C4C4`),
-    hoverColor: transparentize(0.15, nextPrevCursorsTheme.onColor),
-  },
-  withStaticOverride: {
-    color: transparentize(0.85, `#C4C4C4`),
-    hoverColor: transparentize(0.15, nextPrevCursorsTheme.onColor),
-  },
-}
-
 const Container = styled.div<{
   $hasStaticOverride: boolean
 }>`
   width: 16px;
-  margin: 0 0px 0 2px;
+  height: 20px;
   display: flex;
   justify-content: center;
   align-items: center;
   cursor: pointer;
-
-  color: ${(props) =>
-    props.$hasStaticOverride
-      ? theme.withStaticOverride.color
-      : theme.defaultState.color};
+  color: var(--theatre-text-muted);
+  opacity: ${({$hasStaticOverride}) => ($hasStaticOverride ? 0.85 : 0.55)};
 
   &:hover {
-    color: ${(props) =>
-      props.$hasStaticOverride
-        ? theme.withStaticOverride.hoverColor
-        : theme.defaultState.hoverColor};
+    color: var(--theatre-ui-keyframe-selected, #e0c917);
+    opacity: 1;
   }
 `
 

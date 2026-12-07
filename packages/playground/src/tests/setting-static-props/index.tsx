@@ -12,3 +12,7 @@ const obj = sheet.object('sample object', {
     y: 0,
   },
 })
+
+if (new URLSearchParams(location.search).has('selectObject')) {
+  void project.ready.then(() => theatre.getStudioSync()!.setSelection([obj]))
+}

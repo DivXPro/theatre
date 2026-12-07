@@ -14,6 +14,7 @@ import React, {
 import type {MutableRefObject} from 'react'
 import {invalidate, useFrame, useThree} from '@react-three/fiber'
 import type {ThreeEvent} from '@react-three/fiber'
+import {Billboard} from '@react-three/drei'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -28,7 +29,7 @@ import {
   PlaneGeometry,
   Vector3,
 } from 'three'
-import type {PerspectiveCamera as PerspectiveCameraImpl} from 'three'
+import type {Group, PerspectiveCamera as PerspectiveCameraImpl} from 'three'
 import {translate} from '@dreamerbird/studio/i18n'
 // 副作用导入:本模块在模块加载时就 translate 属性标签,必须先注册词条,
 // 否则入口文件 import 顺序不保险时会把原始 key 烘焙进配置
@@ -74,10 +75,8 @@ import {
  *   路径,对齐 Blender 的约束跟随),由 CameraPath 的曲线 + 路径对象的
  *   行进进度(0~1,对齐曲线侧的 Evaluation Time)驱动,
  *   进度打关键帧 = 调运镜节奏;路径为空时回退手动,不产生异常画面
- * - 编辑器里的视锥示意:从相机顶点拉 4 条线到固定距离的末端平面,
- *   平面画成半透明色块(自绘 LineSegments + 半透明 Plane,不用
- *   CameraHelper——它无法被 scene.clone() 复制,r3f 快照编辑器克隆
- *   场景时必炸),点线或色块即选中摄像机,挂三轴箭头拖动摆机位;
+ * - 编辑器里的视锥示意:从相机原点的圆点拉 4 条线到固定距离的取景框。
+ *   圆点、线条和取景框内的透明拾取面都可选中摄像机,挂三轴箭头拖动摆机位;
  *   机位被路径接管时相机箭头不出现
  *   (对齐 Blender 的约束:驱动期间物体拖不动,要挪就挪路径/进度)
  * - 画中画:右下角小窗实时渲染镜头取景;切到"镜头视角"时全屏取景
@@ -88,15 +87,10 @@ import {
 const FRUSTUM_COLOR = 0x6fb7ff
 /** 视锥示意线的末端距离(示意用,与相机实际 far 无关;0.75 = 早期 3 的四分之一) */
 const FRUSTUM_DISPLAY_LENGTH = 0.75
-/** 末端平面的不透明度 */
-const FRUSTUM_FILL_OPACITY = 0.12
 /** 选中高亮色:与锚点同色(Blender 式选中橙),选中时整套视锥换色 */
 const FRUSTUM_HIGHLIGHT = 0xffb020
-/**
- * 尾部内缩比例:机位射向远端矩形角点的 4 根线,从机位前方「视锥长度
- * × 该比例」处才开始画,4 根线不再在机位精确交汇成亮点,尾部更干净
- */
-const FRUSTUM_TAIL_INSET = 0.125
+const FRUSTUM_ORIGIN_RADIUS = FRUSTUM_DISPLAY_LENGTH * 0.03
+const FRUSTUM_ORIGIN_RIM = FRUSTUM_ORIGIN_RADIUS * 1.3
 /** 视锥线拾取:Three 的 Line raycast 默认阈值是 1 个世界单位,近距离会
  *  把旁边的模型也罩进去。这里按点击距离缩放成约 6px 的窄带。 */
 const FRUSTUM_LINE_PICK_RATIO = 0.006
@@ -177,15 +171,15 @@ const shotCameraAdditionalProps = {
   }),
 }
 
-/** 视锥线:近端矩形 4 段 + 远端矩形 4 段 + 侧棱 4 段 = 12 段 */
+/** 视锥线:取景框 4 段 + 从相机原点出发的侧棱 4 段 */
 function makeFrustumLines(): LineSegments {
   const geo = new BufferGeometry()
-  geo.setAttribute('position', new BufferAttribute(new Float32Array(24 * 3), 3))
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(16 * 3), 3))
   const lines = new LineSegments(
     geo,
     new LineBasicMaterial({color: FRUSTUM_COLOR, toneMapped: false}),
   )
-  // 顶点逐帧重写,包围球不更新,关掉视锥剔除防止被误剔
+  // 顶点按 fov/aspect 重写,包围球留给射线拾取时计算
   lines.frustumCulled = false
   // 只收紧本对象的线拾取阈值;共享 raycaster 的参数同步恢复。
   const baseRaycast = lines.raycast
@@ -207,21 +201,14 @@ function makeFrustumLines(): LineSegments {
   return lines
 }
 
-/** 末端半透明显示面(示意取景框,单位平面,逐帧按 fov/aspect 缩放) */
-function makeFrustumFill(): Mesh {
-  const fill = new Mesh(
+/** 取景框内部可点选,不绘制填充色 */
+function makeFrustumPickPlane(): Mesh {
+  const plane = new Mesh(
     new PlaneGeometry(1, 1),
-    new MeshBasicMaterial({
-      color: FRUSTUM_COLOR,
-      transparent: true,
-      opacity: FRUSTUM_FILL_OPACITY,
-      side: DoubleSide,
-      depthWrite: false,
-      toneMapped: false,
-    }),
+    new MeshBasicMaterial({side: DoubleSide, visible: false}),
   )
-  fill.position.z = -FRUSTUM_DISPLAY_LENGTH
-  return fill
+  plane.position.z = -FRUSTUM_DISPLAY_LENGTH
+  return plane
 }
 
 /**
@@ -247,10 +234,10 @@ function makeUpTriangle(): Mesh {
   return tri
 }
 
-/** 按相机当前 fov/aspect 重写视锥顶点、显示面尺寸和上方三角(挂在相机节点下,用视空间坐标) */
+/** 按相机当前 fov/aspect 重写视锥顶点、拾取面尺寸和上方三角 */
 function updateFrustum(
   lines: LineSegments,
-  fill: Mesh,
+  pickPlane: Mesh,
   up: Mesh,
   cam: PerspectiveCameraImpl,
 ) {
@@ -265,11 +252,7 @@ function updateFrustum(
     [w, h, z],
     [-w, h, z],
   ]
-  const near = corners.map(([x, y, nearZ]) => [
-    x * FRUSTUM_TAIL_INSET,
-    y * FRUSTUM_TAIL_INSET,
-    nearZ * FRUSTUM_TAIL_INSET,
-  ])
+  const origin = [0, 0, 0]
   const attr = lines.geometry.getAttribute('position') as BufferAttribute
   const arr = attr.array as Float32Array
   let o = 0
@@ -283,15 +266,12 @@ function updateFrustum(
   }
   for (let i = 0; i < 4; i++) {
     const next = (i + 1) % 4
-    // 远端矩形
     seg(corners[i], corners[next])
-    // 近端矩形:闭合小口,不再留开放线头
-    seg(near[i], near[next])
-    // 侧棱:近端角点连到对应远端角点
-    seg(near[i], corners[i])
+    seg(origin, corners[i])
   }
   attr.needsUpdate = true
-  fill.scale.set(2 * w, 2 * h, 1)
+  lines.geometry.boundingSphere = null
+  pickPlane.scale.set(2 * w, 2 * h, 1)
   // 上方三角:宽取矩形宽的一半,高 = 宽的一半(高宽比 1:2),
   // 底边与矩形上边之间留 1/8 底宽的间距
   up.position.set(0, h + w * 0.125, z)
@@ -363,8 +343,9 @@ export function ShotCamera({
   // 解析出的运行时对象每帧先把世界位置写进代理,wrapper 优先级 0 的
   // lookAt 读到的就是本帧的值,朝向不晚一帧
   const aimRef = useRef<Object3D>(new Object3D())
+  const frustumRoot = useRef<Group>(null!)
   const frustum = useMemo(makeFrustumLines, [])
-  const frustumFill = useMemo(makeFrustumFill, [])
+  const frustumPickPlane = useMemo(makeFrustumPickPlane, [])
   const upTriangle = useMemo(makeUpTriangle, [])
 
   // Agent 运行时登记(2026-10-17,Task 10):objRef 填充即「相机
@@ -576,17 +557,9 @@ export function ShotCamera({
     if (aimObj) aimObj.getWorldPosition(aimRef.current.position)
   }, -1)
 
-  // 视锥线/显示面只在编辑视角出现;镜头视角全屏时人已经在镜头里,直接藏
-  useEffect(() => registerEditorOnly(frustum), [frustum])
-  useEffect(() => registerEditorOnly(frustumFill), [frustumFill])
-  useEffect(() => registerEditorOnly(upTriangle), [upTriangle])
-  useEffect(() => {
-    frustum.visible = !shotView
-    frustumFill.visible = !shotView
-    upTriangle.visible = !shotView
-  }, [shotView, frustum, frustumFill, upTriangle])
+  useLayoutEffect(() => registerEditorOnly(frustumRoot.current), [])
 
-  // 选中高亮:视锥三件套整套换橙色,对齐锚点色与 Blender 选中惯例。
+  // 选中高亮:视锥和圆点整套换橙色,对齐锚点色与 Blender 选中惯例。
   // studio 选中变化驱动(值不变 setState 自动跳过,无关切换不重渲染);
   // demand 帧模式下换色不重画,手动 invalidate 补一帧
   const [selected, setSelected] = useState(false)
@@ -600,17 +573,16 @@ export function ShotCamera({
     sync()
     return studio.onSelectionChange(sync)
   }, [cameraObjRef])
+  const color = selected ? FRUSTUM_HIGHLIGHT : FRUSTUM_COLOR
   useEffect(() => {
-    const color = selected ? FRUSTUM_HIGHLIGHT : FRUSTUM_COLOR
     ;(frustum.material as LineBasicMaterial).color.set(color)
-    ;(frustumFill.material as MeshBasicMaterial).color.set(color)
     ;(upTriangle.material as MeshBasicMaterial).color.set(color)
     invalidate()
-  }, [selected, frustum, frustumFill, upTriangle])
+  }, [color, frustum, upTriangle])
 
   useFrame(() => {
-    if (camRef.current && frustum.visible) {
-      updateFrustum(frustum, frustumFill, upTriangle, camRef.current)
+    if (camRef.current && !shotView) {
+      updateFrustum(frustum, frustumPickPlane, upTriangle, camRef.current)
     }
   })
 
@@ -659,21 +631,29 @@ export function ShotCamera({
         lookAt={tracking ? aimRef : undefined}
         additionalProps={shotCameraAdditionalProps}
       >
-        <primitive
-          object={frustum}
-          onClick={select(cameraObjRef)}
-          onContextMenu={contextMenu(cameraObjRef)}
-        />
-        <primitive
-          object={frustumFill}
-          onClick={select(cameraObjRef)}
-          onContextMenu={contextMenu(cameraObjRef)}
-        />
-        <primitive
-          object={upTriangle}
-          onClick={select(cameraObjRef)}
-          onContextMenu={contextMenu(cameraObjRef)}
-        />
+        <group
+          name="shot-camera-frustum"
+          ref={frustumRoot}
+          visible={!shotView}
+          onClick={shotView ? undefined : select(cameraObjRef)}
+          onContextMenu={shotView ? undefined : contextMenu(cameraObjRef)}
+        >
+          <primitive object={frustum} />
+          <primitive object={frustumPickPlane} />
+          <primitive object={upTriangle} />
+          <Billboard name="shot-camera-origin">
+            <mesh>
+              <circleGeometry args={[FRUSTUM_ORIGIN_RADIUS, 24]} />
+              <meshBasicMaterial color={color} toneMapped={false} />
+            </mesh>
+            <mesh>
+              <ringGeometry
+                args={[FRUSTUM_ORIGIN_RADIUS, FRUSTUM_ORIGIN_RIM, 24]}
+              />
+              <meshBasicMaterial color={0x16181c} toneMapped={false} />
+            </mesh>
+          </Billboard>
+        </group>
       </PerspectiveCamera>
       {isActive && (
         <ShotCameraRenderer
