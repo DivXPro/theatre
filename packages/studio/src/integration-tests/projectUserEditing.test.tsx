@@ -15,6 +15,12 @@ import type {
 import {Atom} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
 import type {SequenceEditorPanelLayout} from '@dreamerbird/studio/panels/SequenceEditorPanel/layout/layout'
+import {createTheatreInternalLogger} from '@dreamerbird/utils/logger'
+
+jest.mock(
+  '@dreamerbird/studio/panels/SequenceEditorPanel/FrameGrid/FrameGrid',
+  () => () => null,
+)
 
 jest.mock('identity-obj-proxy', () => {
   const mergeRefs =
@@ -334,6 +340,49 @@ test('locking clears a duration draft while preserving focus and timeline seekin
     await act(async () => {
       studio.publicApi.ui.setProjectReadOnly(projectId, false)
       root.unmount()
+    })
+    container.remove()
+  }
+})
+
+test('selecting an object on a sheet without tracks keeps the timeline collapsed', async () => {
+  const [{default: SequenceEditorPanel}, {ProvideLogger}, {setupTestSheet}] =
+    await Promise.all([
+      import(
+        '@dreamerbird/studio/panels/SequenceEditorPanel/SequenceEditorPanel'
+      ),
+      import('@dreamerbird/studio/uiComponents/useLogger'),
+      import('./testUtils'),
+    ])
+  const {objPublicAPI, sheet, studio} = await setupTestSheet({
+    staticOverrides: {byObject: {}},
+  })
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = ReactDOM.createRoot(container)
+  const logger = createTheatreInternalLogger().getLogger()
+  const expandButton = () =>
+    container.querySelector('button[title="Expand timeline"]')
+
+  try {
+    await act(async () => {
+      studio.publicApi.setSelection([sheet.publicApi])
+      root.render(
+        <ProvideLogger logger={logger}>
+          <SequenceEditorPanel />
+        </ProvideLogger>,
+      )
+    })
+    expect(expandButton()).not.toBeNull()
+
+    await act(async () => studio.publicApi.setSelection([objPublicAPI]))
+
+    expect(studio.publicApi.selection).toEqual([objPublicAPI])
+    expect(expandButton()).not.toBeNull()
+  } finally {
+    await act(async () => {
+      root.unmount()
+      studio.publicApi.setSelection([])
     })
     container.remove()
   }

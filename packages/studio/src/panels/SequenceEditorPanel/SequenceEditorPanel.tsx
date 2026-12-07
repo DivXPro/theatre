@@ -169,20 +169,12 @@ const SequenceEditorPanel: React.FC<{
   )
   const sheet = useVal(timelineSheet)
   const hasAnyTracks = useHasAnyTracks(sheet)
-  const hasFocusedObject = usePrism(
-    () =>
-      outlineSelection
-        .getValue()
-        .some((item) => isSheetObject(item) && item.sheet === sheet),
-    [sheet],
-  )
   const editorView = usePrism(
     () =>
       sheet ? getSequenceEditorView(sheet.getSequence().publicApi) : undefined,
     [sheet],
   )
-  const collapsed =
-    !editorView && (collapsedOverride ?? (!hasAnyTracks && !hasFocusedObject))
+  const collapsed = !editorView && (collapsedOverride ?? !hasAnyTracks)
 
   if (collapsed) {
     return (
