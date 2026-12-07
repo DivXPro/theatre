@@ -6,6 +6,7 @@
 import {Object3D} from 'three'
 import {
   getGizmoTargetEntry,
+  getGizmoTargets,
   onGizmoRegistryChange,
   registerGizmoTarget,
 } from './PlacementManager'
@@ -47,4 +48,30 @@ test('登记与注销都广播给监听者(选中态要立刻重算)', () => {
   unregister()
   expect(listener).toHaveBeenCalledTimes(2)
   off()
+})
+
+test('导出当前登记目标供框选命中测试', () => {
+  const obj = fakeObj()
+  const node = new Object3D()
+  const unregister = registerGizmoTarget(obj, node)
+  expect(getGizmoTargets()).toContainEqual([obj, node])
+  unregister()
+  expect(getGizmoTargets().some(([registered]) => registered === obj)).toBe(
+    false,
+  )
+})
+
+test('锁定变换的相机仍可框选', () => {
+  const obj = fakeObj()
+  const node = new Object3D()
+  const unregister = registerGizmoTarget(obj, node, {
+    boxHighlight: false,
+    transformable: false,
+  })
+  try {
+    expect(getGizmoTargetEntry(obj)?.transformable).toBe(false)
+    expect(getGizmoTargets()).toContainEqual([obj, node])
+  } finally {
+    unregister()
+  }
 })

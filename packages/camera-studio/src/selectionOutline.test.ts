@@ -25,7 +25,7 @@ test('蒙版 pass 期间子树网格全部开描边层,非网格不动', () => {
   const b = meshUnder(inner, 'b')
   const innerMask = inner.layers.mask
 
-  withOutlineLayer(root, () => {
+  withOutlineLayer([root], () => {
     expect(a.layers.test(maskOf(OUTLINE_LAYER))).toBe(true)
     expect(b.layers.test(maskOf(OUTLINE_LAYER))).toBe(true)
     // 纯分组不是可渲染网格,不该被动
@@ -41,7 +41,7 @@ test('结束后还原每个对象的原始 layers(原本就在描边层的保持
   const maskA = a.layers.mask
   const maskB = b.layers.mask
 
-  withOutlineLayer(root, () => {})
+  withOutlineLayer([root], () => {})
 
   expect(a.layers.mask).toBe(maskA)
   expect(b.layers.mask).toBe(maskB)
@@ -52,7 +52,7 @@ test('fn 抛错也照样还原(finally 语义)', () => {
   const a = meshUnder(root, 'a')
   const maskA = a.layers.mask
   expect(() =>
-    withOutlineLayer(root, () => {
+    withOutlineLayer([root], () => {
       throw new Error('boom')
     }),
   ).toThrow('boom')
@@ -61,7 +61,24 @@ test('fn 抛错也照样还原(finally 语义)', () => {
 
 test('返回值透传', () => {
   const root = new Group()
-  expect(withOutlineLayer(root, () => 42)).toBe(42)
+  expect(withOutlineLayer([root], () => 42)).toBe(42)
+})
+
+test('outlines multiple selected roots and restores overlapping subtrees', () => {
+  const first = new Group()
+  const second = new Group()
+  const nested = new Group()
+  first.add(nested)
+  const nestedMesh = meshUnder(nested, 'nested')
+  const secondMesh = meshUnder(second, 'second')
+
+  withOutlineLayer([first, second, nested], () => {
+    expect(nestedMesh.layers.isEnabled(OUTLINE_LAYER)).toBe(true)
+    expect(secondMesh.layers.isEnabled(OUTLINE_LAYER)).toBe(true)
+  })
+
+  expect(nestedMesh.layers.isEnabled(OUTLINE_LAYER)).toBe(false)
+  expect(secondMesh.layers.isEnabled(OUTLINE_LAYER)).toBe(false)
 })
 
 test('选中橙保持 Blender 橙', () => {

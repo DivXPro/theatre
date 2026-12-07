@@ -1,0 +1,194 @@
+import {
+  Camera,
+  Color,
+  LinearSRGBColorSpace,
+  Matrix4,
+  MeshBasicMaterial,
+  Vector3,
+  WebGLRenderTarget,
+} from 'three'
+import type {Material, Mesh, Object3D, Scene, WebGLRenderer} from 'three'
+import type {BoxSelectRect} from './boxSelect'
+import {isEditorOnly} from './editorOnly'
+
+function projectedInBox(
+  node: Object3D,
+  camera: Camera,
+  width: number,
+  height: number,
+  box: BoxSelectRect,
+): boolean {
+  const projected = node.getWorldPosition(new Vector3()).project(camera)
+  const x = ((projected.x + 1) / 2) * width
+  const y = ((1 - projected.y) / 2) * height
+  return (
+    projected.z >= -1 &&
+    projected.z <= 1 &&
+    x >= box.left &&
+    x <= box.left + box.width &&
+    y >= box.top &&
+    y <= box.top + box.height
+  )
+}
+
+type PickMesh = {mesh: Mesh; id: number; helper: boolean}
+
+export function selectObjectsInBox<T>(
+  targets: ReadonlyArray<readonly [T, Object3D]>,
+  scene: Scene,
+  camera: Camera,
+  gl: WebGLRenderer,
+  box: BoxSelectRect,
+): T[] {
+  if (targets.length === 0) return []
+  const {width, height} = gl.domElement.getBoundingClientRect()
+  const left = Math.max(0, Math.floor(box.left))
+  const top = Math.max(0, Math.floor(box.top))
+  const right = Math.min(Math.ceil(width), Math.ceil(box.left + box.width))
+  const bottom = Math.min(Math.ceil(height), Math.ceil(box.top + box.height))
+  const pickWidth = right - left
+  const pickHeight = bottom - top
+  if (pickWidth < 1 || pickHeight < 1) return []
+
+  const ids = new Map(targets.map(([, node], index) => [node, index + 1]))
+  const geometryIds = new Set<number>()
+  const visibleRoots = new Map<number, Object3D>()
+  const meshes: PickMesh[] = []
+  const visit = (node: Object3D, parentId: number, parentIsHelper: boolean) => {
+    if (!node.visible) return
+    const ownId = ids.get(node)
+    const id = ownId ?? parentId
+    const helper =
+      ownId === undefined && (parentIsHelper || (!id && isEditorOnly(node)))
+    if (node.layers.test(camera.layers)) {
+      if (ownId !== undefined) visibleRoots.set(ownId, node)
+      const renderable = node as Mesh & {isLine?: boolean; isPoints?: boolean}
+      if (renderable.isMesh || renderable.isLine || renderable.isPoints) {
+        if (id) geometryIds.add(id)
+        meshes.push({mesh: renderable, id, helper})
+      }
+    }
+    for (const child of node.children) visit(child, id, helper)
+  }
+  visit(scene, 0, false)
+
+  camera.updateWorldMatrix(true, false)
+  const picked = new Set<number>()
+  for (const [id, node] of visibleRoots) {
+    if (
+      !geometryIds.has(id) &&
+      projectedInBox(node, camera, width, height, box)
+    ) {
+      picked.add(id)
+    }
+  }
+  if (geometryIds.size > 0) {
+    const crop = new Matrix4().makeScale(
+      width / pickWidth,
+      height / pickHeight,
+      1,
+    )
+    crop.setPosition(
+      (width - 2 * left) / pickWidth - 1,
+      1 - (height - 2 * top) / pickHeight,
+      0,
+    )
+    const pickCamera = new Camera().copy(camera, false)
+    pickCamera.matrixWorldAutoUpdate = false
+    pickCamera.projectionMatrix.premultiply(crop)
+    pickCamera.projectionMatrixInverse
+      .copy(pickCamera.projectionMatrix)
+      .invert()
+    const pixels = readBoxPixels(
+      gl,
+      scene,
+      pickCamera,
+      meshes,
+      pickWidth,
+      pickHeight,
+    )
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      const id =
+        pixels[offset] | (pixels[offset + 1] << 8) | (pixels[offset + 2] << 16)
+      if (id !== 0) picked.add(id)
+    }
+  }
+  return targets.flatMap(([target], index) =>
+    picked.has(index + 1) ? [target] : [],
+  )
+}
+
+function readBoxPixels(
+  gl: WebGLRenderer,
+  scene: Scene,
+  camera: Camera,
+  meshes: PickMesh[],
+  width: number,
+  height: number,
+) {
+  const target = new WebGLRenderTarget(width, height)
+  const pixels = new Uint8Array(width * height * 4)
+  const materials = new Map<string, MeshBasicMaterial>()
+  const hidden = new MeshBasicMaterial({visible: false})
+  const materialFor = (original: Material, id: number) => {
+    if (!original.visible) return hidden
+    const key = `${id}:${original.side}`
+    let variant = materials.get(key)
+    if (variant) return variant
+    variant = new MeshBasicMaterial({
+      color: new Color().setRGB(
+        (id & 0xff) / 255,
+        ((id >> 8) & 0xff) / 255,
+        ((id >> 16) & 0xff) / 255,
+        LinearSRGBColorSpace,
+      ),
+      side: original.side,
+      toneMapped: false,
+      fog: false,
+    })
+    materials.set(key, variant)
+    return variant
+  }
+  const prevTarget = gl.getRenderTarget()
+  const prevFace = gl.getActiveCubeFace()
+  const prevLevel = gl.getActiveMipmapLevel()
+  const prevAutoClear = gl.autoClear
+  const prevShadows = gl.shadowMap.enabled
+  const prevClear = gl.getClearColor(new Color())
+  const prevAlpha = gl.getClearAlpha()
+  const prevBackground = scene.background
+  const prevOverride = scene.overrideMaterial
+  const originals: Array<{mesh: Mesh; material: Mesh['material']}> = []
+  try {
+    for (const {mesh, id, helper} of meshes) {
+      const original = mesh.material
+      originals.push({mesh, material: original})
+      mesh.material = helper
+        ? hidden
+        : Array.isArray(original)
+          ? original.map((material) => materialFor(material, id))
+          : materialFor(original, id)
+    }
+    gl.shadowMap.enabled = false
+    gl.setRenderTarget(target)
+    gl.setClearColor(0x000000, 1)
+    gl.autoClear = false
+    gl.clear(true, true, false)
+    scene.background = null
+    scene.overrideMaterial = null
+    gl.render(scene, camera)
+    gl.readRenderTargetPixels(target, 0, 0, width, height, pixels)
+  } finally {
+    for (const {mesh, material} of originals) mesh.material = material
+    gl.setRenderTarget(prevTarget, prevFace, prevLevel)
+    gl.setClearColor(prevClear, prevAlpha)
+    gl.autoClear = prevAutoClear
+    gl.shadowMap.enabled = prevShadows
+    scene.background = prevBackground
+    scene.overrideMaterial = prevOverride
+    for (const material of materials.values()) material.dispose()
+    hidden.dispose()
+    target.dispose()
+  }
+  return pixels
+}

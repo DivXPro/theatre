@@ -401,7 +401,8 @@ export function getPlacedInstances(): ReadonlyMap<string, Group> {
  * boxHighlight:选中时是否画橙色包围盒线框——相机/路径/锚点有自己的
  * 变色高亮,登记时关掉,不重复画。
  */
-type SelectionGizmoTargetEntry = {node: Object3D; boxHighlight: boolean}
+type GizmoTargetOptions = {boxHighlight?: boolean; transformable?: boolean}
+type SelectionGizmoTargetEntry = {node: Object3D} & Required<GizmoTargetOptions>
 const selectionGizmoTargets = new Map<
   ISheetObject<any>,
   SelectionGizmoTargetEntry
@@ -409,7 +410,7 @@ const selectionGizmoTargets = new Map<
 
 /**
  * 登记表变更通知:SelectionGizmo 只在选中变化时重算附着目标,
- * 但"登记被注销"也要立刻反映(比如路径驱动启用时,正选中的相机
+ * 但"登记发生变化"也要立刻反映(比如路径驱动启用时,正选中的相机
  * 箭头要马上收起来)——登记/注销都通过这里广播
  */
 const gizmoRegistryListeners = new Set<() => void>()
@@ -433,15 +434,21 @@ export function getGizmoTargetEntry(
   return selectionGizmoTargets.get(obj)
 }
 
+/** 当前所有可框选目标(物体 + 场景节点),顺序与登记顺序一致 */
+export function getGizmoTargets(): Array<[ISheetObject<any>, Object3D]> {
+  return Array.from(selectionGizmoTargets, ([obj, entry]) => [obj, entry.node])
+}
+
 /** 登记/注销选中 gizmo 目标;boxHighlight 默认开,返回注销函数 */
 export function registerGizmoTarget(
   obj: ISheetObject<any>,
   node: Object3D,
-  opts?: {boxHighlight?: boolean},
+  opts?: GizmoTargetOptions,
 ): () => void {
   selectionGizmoTargets.set(obj, {
     node,
     boxHighlight: opts?.boxHighlight ?? true,
+    transformable: opts?.transformable ?? true,
   })
   notifyGizmoRegistryChange()
   return () => {
@@ -452,23 +459,21 @@ export function registerGizmoTarget(
 
 /**
  * 把 ref 指向的节点登记为选中 gizmo 的附着目标,卸载时自动移除。
- * enabled=false 时不登记:驱动被路径接管的对象(沿路径的相机/瞄准点)
- * 拖了也不生效,箭头干脆不出现(对齐 Blender 约束激活时物体拖不动)
+ * enabled=false 时不登记;transformable=false 时可选中但不出现变换手柄。
  */
 export function useSelectionGizmoTarget(
   objRef: React.RefObject<ISheetObject<any> | undefined>,
   nodeRef: React.RefObject<Object3D | null>,
   enabled = true,
-  opts?: {boxHighlight?: boolean},
+  {boxHighlight, transformable}: GizmoTargetOptions = {},
 ) {
   useEffect(() => {
     if (!enabled) return
     const obj = objRef.current
     const node = nodeRef.current
     if (!obj || !node) return
-    return registerGizmoTarget(obj, node, opts)
-    // 两个 ref 都是挂载后不再变的;enabled 翻转时注销/重新登记
-  }, [enabled])
+    return registerGizmoTarget(obj, node, {boxHighlight, transformable})
+  }, [objRef, nodeRef, enabled, boxHighlight, transformable])
 }
 
 /**
@@ -2420,8 +2425,8 @@ export function SelectionGizmo({
   const [target, setTarget] = useState<{
     obj: ISheetObject<any>
     node: Object3D
-    boxHighlight: boolean
   } | null>(null)
+  const [outlineNodes, setOutlineNodes] = useState<Object3D[]>([])
   const invalidate = useThree((s) => s.invalidate)
   const camera = useThree((s) => s.camera)
   const gl = useThree((s) => s.gl)
@@ -2462,15 +2467,28 @@ export function SelectionGizmo({
     const studio = getStudioSync()
     if (!studio) return
     const sync = () => {
-      const selected = studio.selection.find((item) => {
+      const selected = studio.selection.flatMap((item) => {
         const obj = item as ISheetObject<any>
-        return obj.sheet === sheet && getGizmoTargetEntry(obj)
-      }) as ISheetObject<any> | undefined
-      const entry = selected && getGizmoTargetEntry(selected)
+        const entry = obj.sheet === sheet ? getGizmoTargetEntry(obj) : undefined
+        return entry ? [{obj, entry}] : []
+      })
+      const primary = selected.find(({entry}) => entry.transformable)
       setTarget(
-        selected && entry
-          ? {obj: selected, node: entry.node, boxHighlight: entry.boxHighlight}
+        primary
+          ? {
+              obj: primary.obj,
+              node: primary.entry.node,
+            }
           : null,
+      )
+      const nextOutlineNodes = selected
+        .filter(({entry}) => entry.boxHighlight)
+        .map(({entry}) => entry.node)
+      setOutlineNodes((current) =>
+        current.length === nextOutlineNodes.length &&
+        current.every((node, index) => node === nextOutlineNodes[index])
+          ? current
+          : nextOutlineNodes,
       )
       invalidate()
     }
@@ -2550,13 +2568,11 @@ export function SelectionGizmo({
     !grabActive &&
     mode !== 'select' &&
     !isPosingTarget
-  // 选中轮廓:模式无关(选择模式下它是唯一的选中提示),抓取期间也跟随
-  const showOutline =
-    !hidden && !!target && !!target.node.parent && target.boxHighlight
-  if (!target) return null
   return (
     <>
-      {showOutline && <SelectionOutlineHighlight node={target.node} />}
+      {!hidden && outlineNodes.length > 0 && (
+        <SelectionOutlineHighlight nodes={outlineNodes} />
+      )}
       {showControls && (
         <TransformControls
           ref={(controls: any) => {
@@ -2658,7 +2674,7 @@ export function SelectionGizmo({
  * useFrame 优先级 1.5:在 drei Hud(优先级 1,主视角画面)之后、画中画
  * (优先级 2)之前画,描边只叠在编辑主视角上。
  */
-function SelectionOutlineHighlight({node}: {node: Object3D}) {
+function SelectionOutlineHighlight({nodes}: {nodes: readonly Object3D[]}) {
   const invalidate = useThree((s) => s.invalidate)
   const rendererRef = useRef<SelectionOutlineRenderer | null>(null)
   useEffect(() => {
@@ -2674,9 +2690,9 @@ function SelectionOutlineHighlight({node}: {node: Object3D}) {
   useEffect(() => {
     invalidate()
     return () => invalidate()
-  }, [node, invalidate])
+  }, [nodes, invalidate])
   useFrame(({gl, scene, camera, size, viewport}) => {
-    rendererRef.current?.render(gl, scene, camera, node, size, viewport.dpr)
+    rendererRef.current?.render(gl, scene, camera, nodes, size, viewport.dpr)
   }, 1.5)
   return null
 }

@@ -547,8 +547,9 @@ export function ShotCamera({
 
   // 选中后挂三轴移动箭头:摄像机本体可拖(机位被路径接管时
   // 相机除外,见上)。视锥有自己的选中高亮(整套变橙),不再画包围盒
-  useSelectionGizmoTarget(cameraObjRef, camRef, !camDriveLocked, {
+  useSelectionGizmoTarget(cameraObjRef, camRef, true, {
     boxHighlight: false,
+    transformable: !camDriveLocked,
   })
 
   // 运镜驱动(优先级 -1,赶在 wrapper 的 lookAt 之前):

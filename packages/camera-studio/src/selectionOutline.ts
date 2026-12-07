@@ -36,17 +36,23 @@ const DEFAULT_THICKNESS_PX = 4
 export const OUTLINE_LAYER = 7
 
 /**
- * 把 node 下所有网格临时开进 OUTLINE_LAYER,fn 结束后逐个还原。
+ * 把 nodes 下所有网格临时开进 OUTLINE_LAYER,fn 结束后逐个还原。
  * 只动网格(可渲染物),分组/骨骼等纯节点保持原样。
  */
-export function withOutlineLayer<T>(node: Object3D, fn: () => T): T {
+export function withOutlineLayer<T>(
+  nodes: readonly Object3D[],
+  fn: () => T,
+): T {
   const touched: Array<{obj: Object3D; mask: number}> = []
-  node.traverse((child) => {
-    if ((child as Mesh).isMesh) {
+  const seen = new Set<Object3D>()
+  for (const node of nodes) {
+    node.traverse((child) => {
+      if (!(child as Mesh).isMesh || seen.has(child)) return
+      seen.add(child)
       touched.push({obj: child, mask: child.layers.mask})
       child.layers.enable(OUTLINE_LAYER)
-    }
-  })
+    })
+  }
   try {
     return fn()
   } finally {
@@ -65,7 +71,7 @@ export type SelectionOutlineRenderer = {
     gl: WebGLRenderer,
     scene: Scene,
     camera: Camera,
-    node: Object3D,
+    nodes: readonly Object3D[],
     size: OutlineSize,
     dpr: number,
     thicknessPx?: number,
@@ -165,7 +171,7 @@ export function createSelectionOutlineRenderer(): SelectionOutlineRenderer {
     gl: WebGLRenderer,
     scene: Scene,
     camera: Camera,
-    node: Object3D,
+    nodes: readonly Object3D[],
     size: OutlineSize,
     dpr: number,
     thicknessPx: number = DEFAULT_THICKNESS_PX,
@@ -203,7 +209,7 @@ export function createSelectionOutlineRenderer(): SelectionOutlineRenderer {
       scene.overrideMaterial = whiteMat
       camera.layers.set(OUTLINE_LAYER)
       try {
-        withOutlineLayer(node, () => gl.render(scene, camera))
+        withOutlineLayer(nodes, () => gl.render(scene, camera))
       } finally {
         camera.layers.mask = prevCamLayers
       }

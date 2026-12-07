@@ -64,6 +64,7 @@ import {
   PlacedModels,
   SelectionGizmo,
   deletePlacement,
+  getGizmoTargets,
   getPlacementEntryForObject,
   getPlacementInstanceForObject,
   isSelectSuppressed,
@@ -73,6 +74,12 @@ import {
   usePlacementSurface,
   useSelectionGizmoTarget,
 } from './PlacementManager'
+import {
+  bindBoxSelect,
+  type BoxSelectMode,
+  type BoxSelectRect,
+} from './boxSelect'
+import {selectObjectsInBox} from './boxSelectPicking'
 import {CanvasContextMenu} from './contextMenu'
 import {registerEditorOnly} from './editorOnly'
 import {
@@ -550,6 +557,38 @@ function MainOrbitControls({
   )
 }
 
+function BoxSelectController({
+  enabled,
+  onRectChange,
+  onSelect,
+}: {
+  enabled: boolean
+  onRectChange: (rect: BoxSelectRect | null) => void
+  onSelect: (hits: ISheetObject<any>[], mode: BoxSelectMode) => void
+}) {
+  const gl = useThree((s) => s.gl)
+  const scene = useThree((s) => s.scene)
+  const camera = useThree((s) => s.camera)
+  useEffect(() => {
+    if (!enabled) return
+    return bindBoxSelect(
+      gl.domElement,
+      (rect, mode) => {
+        const hits = selectObjectsInBox(
+          getGizmoTargets(),
+          scene,
+          camera,
+          gl,
+          rect,
+        )
+        onSelect(hits, mode)
+      },
+      onRectChange,
+    )
+  }, [enabled, gl, scene, camera, onSelect, onRectChange])
+  return null
+}
+
 /**
  * 视图右上角的方向轴部件(Blender 的导航 gizmo):点击轴头把视角吸附到
  * 对应的正/反轴向视图(前/后/左/右/顶/底),XYZ 对应红绿蓝。
@@ -813,6 +852,17 @@ export function CameraScene({
   const isManga = renderMode !== 'original'
   // 画中画开关(顶栏按钮):只管编辑视角右下角的小窗,不影响镜头全屏视角
   const [pipVisible, setPipVisible] = useState(false)
+  const boxSelectOverlayRef = useRef<HTMLDivElement>(null)
+  const showBoxSelectRect = useCallback((rect: BoxSelectRect | null) => {
+    const overlay = boxSelectOverlayRef.current
+    if (!overlay) return
+    overlay.hidden = rect === null
+    if (!rect) return
+    overlay.style.left = `${rect.left}px`
+    overlay.style.top = `${rect.top}px`
+    overlay.style.width = `${rect.width}px`
+    overlay.style.height = `${rect.height}px`
+  }, [])
   const sceneRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const head = sceneRef.current?.ownerDocument.head
@@ -856,6 +906,21 @@ export function CameraScene({
     userEditing.subscribe,
     () => !userCanEdit(),
     () => captureOnly,
+  )
+  const applyBoxSelection = useCallback(
+    (hits: ISheetObject<any>[], mode: BoxSelectMode) => {
+      if (hits.length === 0) return
+      const studio = getStudioSync()
+      if (!studio) return
+      const current = studio.selection
+      const hitSet = new Set<ISheetObject<any> | ISheet>(hits)
+      const next =
+        mode === 'subtract'
+          ? current.filter((item) => !hitSet.has(item))
+          : [...new Set([...current, ...hits])]
+      if (next.length !== current.length) studio.setSelection(next)
+    },
+    [],
   )
   useLayoutEffect(registerCharacterPathEditor, [])
   // 「瞄准目标」下拉的动态选项(aimTargetOptions)在 studio 面板渲染时
@@ -2300,6 +2365,19 @@ export function CameraScene({
               onReady={captureOnly ? setCaptureRendererReady : undefined}
             />
             {!captureOnly && <HostFlowsDropPointCapture />}
+            {!captureOnly && (
+              <BoxSelectController
+                enabled={
+                  !readOnly &&
+                  !placing &&
+                  !poseSessionKey &&
+                  !shotView &&
+                  editingPath === null
+                }
+                onRectChange={showBoxSelectRect}
+                onSelect={applyBoxSelection}
+              />
+            )}
             {!captureOnly && directorCamera && (
               <MainOrbitControls
                 camera={directorCamera}
@@ -2440,6 +2518,14 @@ export function CameraScene({
             {!captureOnly && <GroundGrid />}
           </SheetProvider>
         </Canvas>
+        {!captureOnly && (
+          <div
+            aria-hidden
+            className="cs-box-select"
+            hidden
+            ref={boxSelectOverlayRef}
+          />
+        )}
         {/* 首屏遮罩(firstScreenGate 机制):工程就绪 + 首批模型落定前盖住
           全场,避免顶栏/轴向控制器等同步部件先蹦出来的参差开场;落定后
           淡出卸载,之后不再遮盖(后续放置走各自的加载态) */}

@@ -89,6 +89,12 @@
   @apply relative h-screen;
   font-family: var(--cs-theme-font-family, inherit);
 }
+.cs-box-select {
+  @apply absolute z-[4] pointer-events-none;
+  border: 1px solid rgb(255 255 255 / 85%);
+  background: rgb(255 255 255 / 10%);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
+}
 @media (max-width: 1200px) {
   .cs-toolbar-position {
     inset-inline: var(--theatre-camera-panel-inset);

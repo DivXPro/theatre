@@ -11,6 +11,10 @@ import type {Object3D} from 'three'
  */
 const editorOnlyObjects = new Set<Object3D>()
 
+export function isEditorOnly(obj: Object3D): boolean {
+  return editorOnlyObjects.has(obj)
+}
+
 /** 登记一个编辑辅助对象,返回注销函数(卸载时调用) */
 export function registerEditorOnly(obj: Object3D): () => void {
   editorOnlyObjects.add(obj)
