@@ -8,7 +8,7 @@ import {
   registerSequenceEditorView,
   type AdditionalSequenceRow,
 } from '@dreamerbird/studio/camera-studio'
-import {translate, useT} from '@dreamerbird/studio/i18n'
+import {translate} from '@dreamerbird/studio/i18n'
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type {Group, AnimationClip} from 'three'
 import {
@@ -19,15 +19,11 @@ import {
 import {createActionEditorSession} from '../actionEditor/session'
 import type {ActionEditorSession} from '../actionEditor/session'
 import type {ActionEditorValues} from '../actionEditor/keys'
-import {
-  useCancelUserEdit,
-  useProjectReadOnly,
-  useProjectUserEditing,
-} from '../projectUserEditing'
+import {useCancelUserEdit, useProjectUserEditing} from '../projectUserEditing'
 import {AgentApiError} from '../agent/errors'
 import {animationClipForModel} from '../assetLibrary/animationClipForModel'
 import {createGLTFLoader} from '../assetLibrary/gltfLoader'
-import {getLibrary, useLibraryEntries} from '../assetLibrary/library'
+import {getLibrary} from '../assetLibrary/library'
 import {rigIdOf} from '../assetLibrary/rig'
 import {prefetchLibPoses, resolveLibPoseBones} from '../poseMode/poseLibResolve'
 import {collectLibPoseIdsForProps} from '../poseMode/poseTrack'
@@ -123,57 +119,6 @@ function DockedActionInspector({
           : undefined
       }
     />
-  )
-}
-
-function LegacyAnimation({
-  object,
-  rig,
-}: {
-  object: ISheetObject<any>
-  rig: string | null
-}) {
-  const t = useT()
-  const editing = useProjectUserEditing(object.address?.projectId)
-  const readOnly = useProjectReadOnly(editing)
-  const value = useVal(object.props.animation) as string
-  const entries = useLibraryEntries('animation')
-  const options = entries.filter(
-    (entry) => entry.kind === 'animation' && entry.rig === rig,
-  )
-  const replacement = options.find(
-    (entry) =>
-      entry.kind === 'animation' &&
-      entry.aliases?.some((alias) => alias.id === value),
-  )
-  const selectedName =
-    options.find((entry) => entry.id === value)?.name ??
-    replacement?.name ??
-    value
-  return (
-    <select
-      aria-label={t('pg.strips.legacy')}
-      title={selectedName}
-      value={value}
-      disabled={readOnly}
-      onChange={(event) => {
-        if (editing.readOnly) return
-        const assetId = event.currentTarget.value
-        getStudioSync()?.transaction(({set}) =>
-          set(object.props.animation, assetId),
-        )
-      }}
-    >
-      <option value="">{t('pg.strips.legacy')}</option>
-      {value && !options.some((entry) => entry.id === value) && (
-        <option value={value}>{replacement?.name ?? value}</option>
-      )}
-      {options.map((entry) => (
-        <option key={entry.id} value={entry.id}>
-          {entry.name}
-        </option>
-      ))}
-    </select>
   )
 }
 
@@ -580,8 +525,6 @@ export function useAnimationStrips(
     return registerAdditionalSequenceRows(object, () => {
       const latest = parseAnimationTracks(val(object.props.animationTracks))
       const actor = object as ISheetObject<any>
-      const legacy =
-        !hasSkeletalStripLayer(latest) && Boolean(val(actor.props.animation))
       const conflict = pathBound ? readPathConflict(pathOrient) : ''
       const status = editorError || conflict
       const rows: AdditionalSequenceRow[] = [
@@ -591,9 +534,8 @@ export function useAnimationStrips(
         ),
         {
           id: 'animation-track-tools',
-          countsAsTrack: legacy || latest.kind === 'invalid',
-          isHeaderVisible: () =>
-            legacy || latest.kind === 'invalid' || Boolean(status),
+          countsAsTrack: latest.kind === 'invalid',
+          isHeaderVisible: () => latest.kind === 'invalid' || Boolean(status),
           renderObjectHeader: () => (
             <AnimationStripObjectActions
               object={object}
@@ -604,15 +546,7 @@ export function useAnimationStrips(
           ),
           renderSidebar: () => renderAnimationStripSidebar(object, latest),
           renderHeader: () => (
-            <AnimationStripToolbar
-              object={object}
-              legacyControl={
-                legacy ? (
-                  <LegacyAnimation object={actor} rig={rig} />
-                ) : undefined
-              }
-              status={status}
-            />
+            <AnimationStripToolbar object={object} status={status} />
           ),
           renderTrack: () => (
             <>

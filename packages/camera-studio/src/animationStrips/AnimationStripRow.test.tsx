@@ -34,6 +34,7 @@ import {IDBFactory} from 'fake-indexeddb'
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {PortalContext} from 'reakit'
+import {Group} from 'three'
 import {TextDecoder, TextEncoder} from 'util'
 import '../i18n'
 import {configureLibrary, getLibrary} from '../assetLibrary/library'
@@ -61,6 +62,7 @@ import {
   registerAnimationStripActionOpener,
   selectAnimationStrip,
 } from './stripSelection'
+import {useAnimationStrips} from './useAnimationStrips'
 
 Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
@@ -276,6 +278,93 @@ test('shows an object when a registered additional row has timeline content', as
   }
 })
 
+test('keeps saved legacy animation without showing a timeline picker row', async () => {
+  const project = getProject('animation-strip-legacy-timeline')
+  await project.ready
+  const actor = project.sheet('Scene').object('Actor', {
+    animation: t.string('saved-action'),
+    animationTracks: animationTracksProp,
+    ...characterPathPropConfig,
+  })
+  const instance = new Group()
+  const invalidate = () => {}
+  function RegisterRows() {
+    useAnimationStrips(actor, instance, undefined, invalidate, 'Actor', false)
+    return null
+  }
+
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(<RegisterRows />))
+    const toolbar = getAdditionalSequenceRows(actor).find(
+      ({id}) => id === 'animation-track-tools',
+    )
+    expect(toolbar?.isHeaderVisible?.()).toBe(false)
+    expect(toolbar?.countsAsTrack).toBe(false)
+    expect(val(actor.props.animation)).toBe('saved-action')
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+  }
+})
+
+test('binds the selected action asset to a new bone clip', async () => {
+  const project = getProject('animation-strip-bind-asset')
+  await project.ready
+  const actor = project.sheet('Scene').object('Actor', {
+    animation: t.string('saved-action'),
+    animationTracks: animationTracksProp,
+  })
+  const trackId = addAnimationTrack(actor, 'bone')!
+  const catalog = new StaticCatalogSource({baseUrl: 'https://example.test/'})
+  const assetId = 'seed-animation-596a643bff763552'
+  const entry = await catalog.getEntry(assetId)
+  if (entry?.kind !== 'animation') throw new Error('Missing test animation')
+  const previousLibrary = getLibrary()
+  configureLibrary({sources: [catalog]})
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(
+        <I18nProvider>
+          <AnimationStripHeader
+            object={actor}
+            trackId={trackId}
+            rig={entry.rig}
+          />
+        </I18nProvider>,
+      ),
+    )
+    await act(async () => container.querySelector('button')!.click())
+    const picker = container.querySelector<HTMLSelectElement>('dialog select')!
+    await act(async () => {
+      picker.value = assetId
+      picker.dispatchEvent(new Event('change', {bubbles: true}))
+    })
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('dialog [type="submit"]')!
+        .click()
+    })
+    expect(
+      parseAnimationTracks(val(actor.props.animationTracks)),
+    ).toMatchObject({
+      kind: 'tracks',
+      document: {tracks: [{id: trackId, kind: 'bone', strips: [{assetId}]}]},
+    })
+    expect(val(actor.props.animation)).toBe('saved-action')
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    configureLibrary({
+      sources: previousLibrary.sources,
+      writable: previousLibrary.writable,
+    })
+  }
+})
+
 test('adds both track kinds and inserts a repeated object clip with only the chosen channel', async () => {
   setLanguage('en')
   const project = getProject('animation-strip-object-editor')
@@ -367,15 +456,10 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
     await act(async () =>
       root.render(
         <I18nProvider>
-          <AnimationStripToolbar
-            object={actor}
-            legacyControl={<span>Legacy picker</span>}
-            status="Track status"
-          />
+          <AnimationStripToolbar object={actor} status="Track status" />
         </I18nProvider>,
       ),
     )
-    expect(container.textContent).toContain('Legacy picker')
     expect(container.textContent).toContain('Track status')
     await act(async () =>
       root.render(

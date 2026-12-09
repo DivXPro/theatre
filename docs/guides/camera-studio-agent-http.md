@@ -411,3 +411,5 @@ test:e2e --grep "agent skill"`)。
 | 静帧导出 | `exports.captureStill` 接受可选的 `cameraId`、`timeMs`、尺寸和渲染参数。收到任务 ID 后轮询 `GET /v1/jobs/:id`，成功后用 `GET /v1/files/:id` 下载 PNG。 |
 
 动画条和角色路径绑定修改可用 `expectedRevision` 防止覆盖并发编辑。IK 预览和漫画视口设置是会话状态，Agent 可在写入后直接回读。参数语义和 JS 示例见 [Agent JS API 指南](camera-studio-agent-js-api.md#14-动画条)。
+
+在 Studio 中，选中角色后从动作库选择素材，会在播放头吸附到时间轴网格的位置插入片段。轨道上的「添加片段」对话框允许指定起点和时长。`animations.apply` 用于旧场景的对象级动作。

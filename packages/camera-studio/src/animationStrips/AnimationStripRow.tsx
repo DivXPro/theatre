@@ -363,11 +363,9 @@ export function AnimationStripObjectActions({
 
 export function AnimationStripToolbar({
   object,
-  legacyControl,
   status,
 }: {
   object: AnimationTracksObject
-  legacyControl?: React.ReactNode
   status?: string
 }) {
   const t = useT()
@@ -376,7 +374,6 @@ export function AnimationStripToolbar({
   const message = status || (unreadable ? t('pg.strips.unreadable') : '')
   return (
     <div className="cs-strip-row-header">
-      {legacyControl}
       {message && (
         <span
           className="cs-strip-row-header-status"

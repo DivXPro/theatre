@@ -92,8 +92,8 @@ export function buildObjectMenuItems(
     onChangePose?: () => void
     /** 提供时出「清除姿势」(删轨道+回默认;有骨骼的模型由 App 传入) */
     onClearPose?: () => void
-    /** 提供时菜单顶部出「播放动作」 */
-    onPlayAnimation?: () => void
+    /** 提供时菜单顶部出「添加片段」 */
+    onAddAnimationClip?: () => void
     onAddAnimationTrack?: () => void
   },
   t: MenuT = translate,
@@ -126,11 +126,11 @@ export function buildObjectMenuItems(
       callback: opts.onClearPose,
     } as ContextMenuItem)
   }
-  if (opts.onPlayAnimation) {
+  if (opts.onAddAnimationClip) {
     applyItems.push({
       type: 'normal',
-      label: t('pg.menu.playAnimation'),
-      callback: opts.onPlayAnimation,
+      label: t('pg.strips.addClip'),
+      callback: opts.onAddAnimationClip,
     } as ContextMenuItem)
   }
   if (opts.onAddAnimationTrack) {

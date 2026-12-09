@@ -21,7 +21,7 @@ Require `CAMERA_STUDIO_API_URL` and `CAMERA_STUDIO_TOKEN` from the deployer. The
 
 - Change a static object: `objects.update`.
 - Animate a property over time: `keyframes.set`.
-- Edit animation clips with `animationStrips.*`. Resolve track and strip IDs with `animationStrips.list`.
+- Schedule an action on the timeline with `animationStrips.*`. Create a `bone` or `object` track, insert a clip at the requested time, and verify it with `animationStrips.list`. Use `animations.apply` for legacy object-level actions.
 - Drive a single path over HTTP with `characterPaths.bind` and keyframe `characterPathProgress` from 0 to 100.
 - For several timed paths or clip-specific orientation, give the operator the [Studio path track steps](references/workflows.md#8-character-paths). The HTTP path commands cover single-path bindings.
 - Match body poses and hand gestures to the humanoid model's rig. Studio exposes default pose and gesture controls on humanoid models.

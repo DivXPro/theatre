@@ -99,9 +99,10 @@ await api.keyframes.set({
 })
 ```
 
-姿势、手势、动画和路径绑定的普通命令(`poses.apply`、`animations.apply`、
-`cameras.bindPath` 等)同样默认写静态值;它们的可动画属性要动画化,也是显式调
-`keyframes.set`。
+姿势、手势和路径绑定的普通命令(`poses.apply`、`cameras.bindPath` 等)同样
+默认写静态值。使用 `keyframes.set` 为这些属性添加关键帧。
+使用 `animationStrips.*` 为时间轴上的动作建轨并插入片段。
+`animations.apply` 用于旧场景的对象级动作。
 
 ## 5. 乐观并发:expectedRevision 与 REVISION_CONFLICT
 
@@ -351,7 +352,7 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `assets`      | `list` / `get` / `importModel` / `importModels` / `saveModel` / `rename` / `delete`                                           | 资产库管理;不可 undo(§7);导入和保存网格是任务(§8) |
 | `poses`       | `apply` / `applyCustom` / `clear` / `saveCurrent` / `setGesture`                               | 库姿势、自定义骨骼姿势、清除、保存、左右手势 |
 | `poses.session` | `start` / `listIkPoints` / `setIkTarget` / `commit` / `cancel`                                                                | 需要已挂载 Rig 的 IK 姿势会话 |
-| `animations`  | `apply` / `clear` / `getStatus`                                                                | 设置/清除动画资产,独立查询资源加载状态 |
+| `animations`  | `apply` / `clear` / `getStatus`                                                                | 旧场景的对象级动作及加载状态 |
 | `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
 | `characterPaths` | `get` / `bind` / `unbind` | 角色路径绑定与当前进度 |
 | `cameras`     | `create` / `setActive` / `setAimTarget` / `bindPath` / `unbindPath`                            | 相机创建、活动镜头、瞄准目标、路径绑定 |

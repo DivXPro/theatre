@@ -75,18 +75,17 @@ test('对象右键菜单:提供姿势/动作回调时多出两项,位于手柄�
   const onSelectMode = jest.fn()
   const onDelete = jest.fn()
   const onChangePose = jest.fn()
-  const onPlayAnimation = jest.fn()
+  const onAddAnimationClip = jest.fn()
   const items = buildObjectMenuItems(
     {
       mode: 'rotate',
       onSelectMode,
       onDelete,
       onChangePose,
-      onPlayAnimation,
+      onAddAnimationClip,
     },
     t,
   )
-  // [改变姿势, 播放动作, sep, select, translate, rotate, scale, sep, 删除]
   expect(items.map((i) => i.type)).toEqual([
     'normal',
     'normal',
@@ -99,12 +98,12 @@ test('对象右键菜单:提供姿势/动作回调时多出两项,位于手柄�
     'normal',
   ])
   expect(String((items[0] as any).label)).toContain('改变姿势')
-  expect(String((items[1] as any).label)).toContain('播放动作')
+  expect(String((items[1] as any).label)).toContain('添加片段')
   expect(String((items[8] as any).label)).toContain('删除')
   ;(items[0] as any).callback?.({} as any)
   expect(onChangePose).toHaveBeenCalled()
   ;(items[1] as any).callback?.({} as any)
-  expect(onPlayAnimation).toHaveBeenCalled()
+  expect(onAddAnimationClip).toHaveBeenCalled()
 })
 
 test('对象右键菜单:只传姿势回调时只有「改变姿势」一项', () => {

@@ -134,11 +134,11 @@ Use `collections.create` to name a group and assign member IDs. Use `collections
 
 Read the group and object summaries again to verify the membership, names, and positions. In a test scene, verify that a group move affects all intended members and a later single-member edit affects only its target. For an older active schema without a required collection command, preserve the independently placed objects and report which grouping step was unavailable.
 
-## 2. Pose, gesture, and animation
+## 2. Pose and gesture
 
-Goal: put a placed model into a library pose with a hand gesture, then start an animation and confirm it actually loaded.
+Goal: put a placed model into a library pose with a hand gesture.
 
-Use a humanoid model and choose pose and gesture assets that match its rig. In Studio, the model's **Default pose** button opens the pose picker modal. Default pose and hand gesture controls are available on humanoid models. Check the viewport after choosing a default pose. An active skeletal animation can drive the pose at the current time.
+Use a humanoid model and choose pose and gesture assets that match its rig. In Studio, the model's **Default pose** button opens the pose picker modal. Default pose and hand gesture controls are available on humanoid models. Check the viewport after choosing a default pose.
 
 Prerequisite reads:
 
@@ -147,8 +147,6 @@ Prerequisite reads:
 node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call objects.list '{}'
 # body poses and hand gestures are both pose-kind entries; pick by name
 node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call assets.list '{"kind":"pose"}'
-# animation entries
-node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call assets.list '{"kind":"animation"}'
 ```
 
 Commands (chain `expectedRevision` from each response):
@@ -159,18 +157,11 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call poses.apply \
 
 node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call poses.setGesture \
   '{"objectId":"<model:...>","side":"left","assetId":"<gestureAssetId>","expectedRevision":<revision>}'
-
-node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call animations.apply \
-  '{"objectId":"<model:...>","assetId":"<animationAssetId>","expectedRevision":<revision>}'
-
-# resource loading is asynchronous — committed does not mean loaded
-node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call animations.getStatus \
-  '{"objectId":"<model:...>"}'
 ```
 
-Verify: `animations.getStatus` returns `loaded: true` with the applied `assetId`.
+Read the object back to confirm the saved pose and gesture values. Use [Animation strips](#7-animation-strips) to schedule an action over time.
 
-Stop when: any call returns `OBJECT_NOT_FOUND` or `ASSET_NOT_FOUND` (re-list — state changed; do not reuse stale IDs); `animations.getStatus` carries an `error` (see [errors.md](errors.md) `RESOURCE_LOAD_FAILED`); `INVALID_STATE` on `poses.setGesture` (the gesture property is already sequenced on the timeline — read the object before deciding how to proceed).
+Stop when: any call returns `OBJECT_NOT_FOUND` or `ASSET_NOT_FOUND` (re-list — state changed; do not reuse stale IDs); `INVALID_STATE` on `poses.setGesture` (the gesture property is already sequenced on the timeline — read the object before deciding how to proceed).
 
 ## 3. Camera bound to a preset path
 
@@ -318,7 +309,9 @@ The bridge deduplicates by requestId: the retry returns the original result inst
 
 Use `animationStrips.createTrack` with the model ID and `kind: "bone"` or `"object"`. For `animationStrips.insert`, use the returned track ID and a same-rig animation `assetId` on a bone track. On an object track, supply an `objectChannels` array of transform channels instead. Send `startMs`, `sourceInMs`, `sourceOutMs`, and optional `repeat`. Resolve strip IDs and verify effects with `animationStrips.list`. Use `updateTiming` for trim or scene-time moves and `moveToTrack` for moves between tracks of the same kind. Removing a track removes its strips.
 
-In Studio, the model row's **Add track** menu includes the available animation track types and **Add path clip**. In the property timeline, right-click a folder row and choose **Remove from timeline** to remove its child property tracks while keeping their values at the current playhead.
+In Studio, select a model and choose **Add clip** from its context menu. Choosing an action in the library inserts a clip at the playhead, snapped to the timeline grid. To choose a track and customize timing, use **Add track → Add bone action track**, then click the track's **Add clip** button. The dialog defaults to the playhead. Select the resulting clip to inspect its timing, and scrub inside the clip to verify playback.
+
+The model row's **Add track** menu also includes the available animation track types and **Add path clip**. In the property timeline, right-click a folder row and choose **Remove from timeline** to remove its child property tracks while keeping their values at the current playhead.
 
 ## 8. Character paths
 

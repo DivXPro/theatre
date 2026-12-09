@@ -44,7 +44,12 @@ import {
 import {setCameraStudioLocale} from './i18n'
 import type {ThreeEvent} from '@react-three/fiber'
 import {useGLTF} from '@react-three/drei'
-import {addAnimationTrack} from './animationStrips/storage'
+import {
+  addAnimationTrack,
+  appendAnimationStrip,
+} from './animationStrips/storage'
+import {resolveAnimationDuration} from './animationStrips/assetDuration'
+import {animationStripErrorMessage} from './animationStrips/AnimationStripProperties'
 import {parseAnimationTracks} from './animationStrips/model'
 import {registerCharacterPathEditor} from './characterPaths/CharacterPathEditor'
 import {
@@ -1750,18 +1755,43 @@ export function CameraScene({
     }
   }, [selectedPlacement])
 
-  const applyAnimation = useCallback(
-    (animEntry: AnimationEntry) => {
-      if (!userCanEdit()) return
+  const addLibraryAnimationClip = useCallback(
+    async (animEntry: AnimationEntry) => {
+      if (!userCanEdit() || !selectedPlacement) return
       const studio = getStudioSync()
-      if (!studio || !selectedPlacement) return
-      const scrub = studio.scrub()
-      scrub.capture(({set}) => {
-        set(selectedPlacement.props.animation, animEntry.id)
-      })
-      scrub.commit()
+      if (!studio) return
+      const canCommit = userEditing.guard()
+      const sequence = selectedPlacement.sheet.sequence
+      const startMs = sequence.closestGridPosition(sequence.position) * 1000
+      const reportError = (message: string, cause?: unknown) => {
+        if (onError) onError({source: 'state', code: 'unknown', message, cause})
+        else window.alert(message)
+      }
+      const duration = await resolveAnimationDuration(animEntry).catch(() => 0)
+      if (
+        !canCommit() ||
+        studio.selection.length !== 1 ||
+        studio.selection[0] !== selectedPlacement
+      )
+        return
+      if (!Number.isFinite(duration) || duration <= 0) {
+        reportError(t('pg.strips.assetError'))
+        return
+      }
+      try {
+        appendAnimationStrip(
+          selectedPlacement,
+          animEntry.id,
+          duration * 1000,
+          startMs,
+        )
+      } catch (error) {
+        reportError(animationStripErrorMessage(t, error), error)
+        return
+      }
+      revealAdditionalSequenceRows(selectedPlacement)
     },
-    [selectedPlacement, userCanEdit],
+    [onError, selectedPlacement, t, userCanEdit, userEditing],
   )
 
   const applyPose = useCallback(
@@ -2164,7 +2194,7 @@ export function CameraScene({
               <AssetLibraryPanel
                 projectId={sheet.address.projectId}
                 kind="animation"
-                onApplyAnimation={applyAnimation}
+                onApplyAnimation={addLibraryAnimationClip}
                 applyDisabled={!canApplyAnimation}
                 disabled={rigLoading}
                 filterRig={selectedRig}
@@ -2190,7 +2220,7 @@ export function CameraScene({
                     )?.libraryEntryId !== undefined
                       ? {
                           onChangePose: () => openFrame('pose'),
-                          onPlayAnimation: () => openFrame('animation'),
+                          onAddAnimationClip: () => openFrame('animation'),
                         }
                       : {}),
                     // 摆姿势:有骨骼就显示;映射不出人形关键骨的置灰带原因
