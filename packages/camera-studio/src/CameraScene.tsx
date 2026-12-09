@@ -345,7 +345,7 @@ function directorViewSeed(project: IProject) {
   }
 }
 
-function MainOrbitControls({
+export function MainOrbitControls({
   camera,
   target,
   enabled,
@@ -541,6 +541,7 @@ function MainOrbitControls({
       makeDefault // 让 GizmoHelper 能读到 controls.target 并在吸附动画后复位 camera.up
       enabled={enabled}
       enableDamping={false}
+      minDistance={0.1}
       zoomSpeed={0.5} // 默认 1 每步缩放 5%,调低一档,滚轮/捏合/Ctrl+中键共用
       // 平移方向对齐 Blender("视角跟着鼠标走"),与 OrbitControls 默认相反;
       // panSpeed 取负即方向反转、速度不变,Shift+中键拖动走这里
