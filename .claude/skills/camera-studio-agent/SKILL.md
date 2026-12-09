@@ -31,7 +31,7 @@ Require `CAMERA_STUDIO_API_URL` and `CAMERA_STUDIO_TOKEN` from the deployer. The
 - Create a new low/mid-poly stylized model: write a recipe for [references/modeling.md](references/modeling.md), run `scripts/build-model.mjs`, then `assets.saveModel`.
 - Save the fixed meshes of one independently placeable object with `assets.saveModel`, then `wait`.
 - Rebuild a high-fidelity sculpt or textured asset with primitives: stop and use `assets.importModel` with GLB/GLTF/FBX instead.
-- Call `models.create` once per independently placeable object. Reuse the same `assetId` for identical models. Each placement has its own `objectId` and transform.
+- Count physical items and choose their positions before creating or importing assets. Two rows of separate banquet tables are a layout of single tables. Call `models.create` once per table, reusing the same single-table `assetId` for identical tables. Read back a distinct `objectId` and transform per planned item before reporting completion.
 - Rename one placed object's display name with `objects.rename` and its existing `objectId`.
 - Create or reuse a named native collection when requested or when a defined set will repeatedly move, rotate, or scale together while keeping its relative layout. Use `collections.list` to check existing membership. For a one-off adjustment use separate edits, or temporary multiselect when it supports the requested operation. Follow [the set grouping workflow](references/workflows.md#1d-decide-when-to-group-set-pieces) for criteria, examples, and the fallback when a collection command is unavailable.
 - Retry a write after transport failure: reuse the original requestId.

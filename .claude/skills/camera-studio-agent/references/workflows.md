@@ -109,12 +109,14 @@ Verify: step 5 returns `mounted: true`, and the model is readable from the expec
 
 Stop when: `build-model.mjs` exits non-zero (`INVALID_ARGUMENT` means fix the recipe; `MODEL_TOO_LARGE` means reduce segments or split the model — do not retry unchanged); the `assets.saveModel` job fails (read the job `error`, do not place a missing asset); `models.create` returns `REVISION_CONFLICT` (re-read and retry once with the fresh revision).
 
-## 1c. Place a row of identical chairs
+## 1c. Place a row of identical chairs or tables
 
 1. Find one chair asset in the library or follow the asset creation steps from the previous workflow through `wait`. Use the existing `assetId` or the successful job’s `result.id` for placement in the next step.
 2. Call `models.create` eight times with that same `assetId`, once per world position. Start with `scene.getSnapshot` and chain `expectedRevision` from each write. Keep all eight returned `objectId` values.
 3. Group the chair instances when the user requests a group or the row will repeatedly move or turn together. Chairs placed along floor marks for a single layout stay independent. Use [the set grouping workflow](#1d-decide-when-to-group-set-pieces).
 4. Read back all eight IDs with `objects.get` and confirm that each is mounted at the requested position. In a test scene, call `objects.update` with Chair 3’s `objectId`, its complete new `props.position`, and the current `expectedRevision`. Read back all eight positions and compare them with the previous values. Only Chair 3 should have moved.
+
+For a banquet hall with two rows of four identical tables, plan eight world positions before writing a recipe. Save one table asset, then place eight instances with `models.create`. If both rows will move independently, create a native collection for each row using its four instance IDs. Verify eight distinct mounted objects at the planned positions with `scene.getSnapshot`. If the count is short, complete or rebuild the individual placements before reporting success.
 
 ## 1d. Decide when to group set pieces
 

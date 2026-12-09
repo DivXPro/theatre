@@ -17,7 +17,7 @@ color, and per-mesh transforms. It does not carry UVs, textures, normal maps,
 vertex colors, skin weights, or animation. If the user needs any of those,
 export a GLB from Blender or another tool and use `assets.importModel` instead.
 
-Save one recipe per independently placeable model. A chair recipe can contain its seat, legs, and backrest. To arrange eight identical chairs, save that recipe once and call `models.create` eight times with the returned asset ID and individual scene positions. Parts and meshes in a recipe share a single scene object when placed.
+Count physical items before writing a recipe or choosing an import. Save one recipe per independently placeable model. A table recipe can contain its tabletop and repeated legs. Parts, meshes, and named GLB nodes share a single scene object when placed. Use `models.create` for every complete table in a row or room layout, reusing one single-table asset for identical tables. If the library only has a preassembled layout, use or make a single-item asset first. A continuous long table with a shared structure can be one asset. Several complete tables pushed together remain separate placements and can use a native collection.
 
 ## Recipe format
 
