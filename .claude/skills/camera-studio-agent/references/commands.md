@@ -429,9 +429,9 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 
 ## `assets.saveModel`
 
-Send `{name, meshes}` to save a static model. Each mesh requires flat XYZ `positions` in meters. Optional `indices` are zero-based triangles. Omit them to form one triangle per three sequential vertices. Meshes can include `name`, `color` in `#RRGGBB` format, and local `position`, `rotation` and `scale` vectors as `{x,y,z}`. Rotation uses XYZ Euler angles in radians.
+Send `{name, meshes}` to save the fixed parts of one independently placeable static object. Each mesh requires flat XYZ `positions` in meters. Optional `indices` are zero-based triangles. Omit them to form one triangle per three sequential vertices. Meshes can include `name`, `color` in `#RRGGBB` format, and local `position`, `rotation` and `scale` vectors as `{x,y,z}`. Rotation uses XYZ Euler angles in radians.
 
-This asset job returns a `jobId`. Wait for `succeeded`, then pass the model entry's `result.id` as `assetId` to `models.create`. The same ID can be used in other scenes connected to the asset library.
+This asset job returns a `jobId`. Wait for `succeeded`, then pass the model entry's `result.id` as `assetId` to `models.create`. Call `models.create` once per placement and reuse the asset ID for identical objects, including in other scenes connected to that library.
 
 ## `assets.list`
 
@@ -668,6 +668,26 @@ This asset job returns a `jobId`. Wait for `succeeded`, then pass the model entr
 ### Errors
 
 `API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`
+
+## `collections.list`
+
+Read native collections for the current scene. Send `{}` and use the returned `{id, name, objectIds}` entries to identify existing groups and their members.
+
+## `collections.create`
+
+Send `{name, objectIds, expectedRevision}` with at least two distinct scene object IDs. The result includes `{id, revision}`. Existing collection membership is protected. When the user requests reassignment, update the original collection to remove the member or disband it before attaching the member to a new collection.
+
+## `collections.update`
+
+Send `{id, name?, objectIds?, expectedRevision}`. Provide a new name, a complete replacement list of distinct members, or both. An empty list clears the membership while keeping the collection. The result includes `{revision}`.
+
+## `collections.delete`
+
+Send `{id, expectedRevision}` to disband the native collection and keep its member objects in the scene. The result includes `{revision}`.
+
+## `collections.transform`
+
+Send `{id, translation?, rotation?, scale?, pivot?, expectedRevision}`. Provide at least one transformation. `translation` is a world-space offset in meters. `rotation` is a world-space XYZ Euler delta in radians. `scale` is a positive uniform factor. Use `pivot` for the world-space center of rotation and scaling. It defaults to the arithmetic mean of member positions. One call applies the static edit atomically and is undoable in one step. All members must be mounted models or primitives with unbound, unkeyed transform properties for the requested edit. The result includes `{revision}`.
 
 ## `exports.captureStill`
 
@@ -978,7 +998,7 @@ This asset job returns a `jobId`. Wait for `succeeded`, then pass the model entr
 ### Input
 
 ```json
-{"type":"object","properties":{"assetId":{"type":"string","description":"模型资产条目 id"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"创建位置(世界坐标)"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["assetId","position"],"additionalProperties":false}
+{"type":"object","properties":{"name":{"type":"string","description":"场景物件名称","minLength":1,"maxLength":120},"assetId":{"type":"string","description":"模型资产 ID。相同物件共用此 ID，每个场景实例单独调用 models.create"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"创建位置(世界坐标)"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["assetId","position"],"additionalProperties":false}
 ```
 
 ### Output
@@ -1108,6 +1128,10 @@ This asset job returns a `jobId`. Wait for `succeeded`, then pass the model entr
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `objects.rename`
+
+Send `{objectId, name, expectedRevision}` to set one placed object's display name. Obtain its typed ID from the scene snapshot. The object ID, shared asset, and animation tracks retain their identity. Read the display name in `objects.get`, `objects.list`, or `scene.getSnapshot`. The result includes `{revision}`.
 
 ## `objects.update`
 
@@ -1616,7 +1640,7 @@ This asset job returns a `jobId`. Wait for `succeeded`, then pass the model entr
 ### Input
 
 ```json
-{"type":"object","properties":{"kind":{"type":"string","enum":["plane","box","sphere","cylinder"],"description":"米制基础几何体类型"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"创建位置(世界坐标)"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["kind","position"],"additionalProperties":false}
+{"type":"object","properties":{"name":{"type":"string","description":"场景物件名称","minLength":1,"maxLength":120},"kind":{"type":"string","enum":["plane","box","sphere","cylinder"],"description":"米制基础几何体类型"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"创建位置(世界坐标)"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["kind","position"],"additionalProperties":false}
 ```
 
 ### Output

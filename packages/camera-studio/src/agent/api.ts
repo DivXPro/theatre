@@ -28,6 +28,7 @@ import {isGenerationSupersededError} from './runtime'
 import {subscribeSceneSheetObjects} from './runtime/objectRuntime'
 import {registerAllAgentCommands} from './registerCommands'
 import type {SceneApi, ObjectsApi} from './commands/scene'
+import type {CollectionsApi} from './commands/outline'
 import type {SelectionApi} from './commands/selection'
 import type {ModelsApi} from './commands/models'
 import type {PrimitivesApi} from './commands/primitives'
@@ -65,6 +66,7 @@ export type CameraStudioApi = {
   readonly scene: SceneApi
   readonly selection: SelectionApi
   readonly objects: ObjectsApi
+  readonly collections: CollectionsApi
   readonly models: ModelsApi
   readonly primitives: PrimitivesApi
   readonly materials: MaterialsApi
@@ -272,6 +274,14 @@ export function createCameraStudioApi(
       get: (args) => invoke('objects.get', args),
       update: (args) => invoke('objects.update', args),
       delete: (args) => invoke('objects.delete', args),
+      rename: (args) => invoke('objects.rename', args),
+    },
+    collections: {
+      list: () => invoke('collections.list', undefined),
+      create: (args) => invoke('collections.create', args),
+      update: (args) => invoke('collections.update', args),
+      delete: (args) => invoke('collections.delete', args),
+      transform: (args) => invoke('collections.transform', args),
     },
     models: {
       create: (args) => invoke('models.create', args),

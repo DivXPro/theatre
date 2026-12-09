@@ -126,7 +126,7 @@ test('api.primitives.create resolves after mounting and persists the primitive e
 
   let resolved = false
   const promise = api.primitives
-    .create({kind: 'box', position: POSITION})
+    .create({kind: 'box', position: POSITION, name: '  摊位柜台  '})
     .then((result) => {
       resolved = true
       return result
@@ -136,6 +136,7 @@ test('api.primitives.create resolves after mounting and persists the primitive e
   expect(createPrimitive).toHaveBeenCalledWith({
     kind: 'box',
     position: POSITION,
+    name: '摊位柜台',
   })
   expect(resolved).toBe(false)
 

@@ -29,6 +29,7 @@ export type SceneObjectSummary = {
   id: SceneObjectId
   kind: SceneObjectKind
   key: string
+  name?: string
   /** 已挂载:SheetObject 当前求值属性的深拷贝;未挂载:null */
   props: Record<string, unknown> | null
   /** 运行时 SheetObject 已登记(资源加载状态由领域 handler 另行上报) */

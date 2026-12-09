@@ -259,6 +259,11 @@ jest.doMock('../videoExport/sinks', () => ({
   listSinks: () => [],
 }))
 
+jest.doMock('../sceneOutline', () => ({
+  ...jest.requireActual('../sceneOutline'),
+  bindSceneOutline: () => () => {},
+}))
+
 const {createCameraStudioApi} = require('./api') as typeof import('./api')
 const {createAgentRuntime} = require('./runtime') as typeof import('./runtime')
 const {AgentCommandRegistry} =
@@ -382,6 +387,32 @@ const FACADE_COMMANDS: ReadonlyArray<{
     path: 'objects.delete',
     command: 'objects.delete',
     args: {objectId: 'model:M'},
+  },
+  {
+    path: 'objects.rename',
+    command: 'objects.rename',
+    args: {objectId: 'model:M', name: 'Aisle'},
+  },
+  {path: 'collections.list', command: 'collections.list'},
+  {
+    path: 'collections.create',
+    command: 'collections.create',
+    args: {name: 'Row', objectIds: ['model:M', 'model:N']},
+  },
+  {
+    path: 'collections.update',
+    command: 'collections.update',
+    args: {id: 'row', name: 'Front row'},
+  },
+  {
+    path: 'collections.delete',
+    command: 'collections.delete',
+    args: {id: 'row'},
+  },
+  {
+    path: 'collections.transform',
+    command: 'collections.transform',
+    args: {id: 'row', translation: {x: 1, y: 0, z: 0}},
   },
   {
     path: 'models.create',

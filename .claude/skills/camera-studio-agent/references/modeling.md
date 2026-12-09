@@ -17,6 +17,8 @@ color, and per-mesh transforms. It does not carry UVs, textures, normal maps,
 vertex colors, skin weights, or animation. If the user needs any of those,
 export a GLB from Blender or another tool and use `assets.importModel` instead.
 
+Save one recipe per independently placeable model. A chair recipe can contain its seat, legs, and backrest. To arrange eight identical chairs, save that recipe once and call `models.create` eight times with the returned asset ID and individual scene positions. Parts and meshes in a recipe share a single scene object when placed.
+
 ## Recipe format
 
 The builder turns a small JSON recipe into the exact `assets.saveModel` args:

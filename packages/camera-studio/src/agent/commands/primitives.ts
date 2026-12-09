@@ -5,6 +5,7 @@ import {formatSceneObjectId} from '../objectIds'
 import {getSceneObjectSummary} from '../objectResolver'
 import type {JsonSchema, SceneObjectId, Vec3} from '../types'
 import {
+  optionalPlacementName,
   requireFiniteNumber,
   requireObject,
   requireString,
@@ -15,7 +16,11 @@ import type {PrimitiveKind} from '../../primitives'
 
 declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
-    createPrimitive(args: {kind: PrimitiveKind; position: Vec3}): {
+    createPrimitive(args: {
+      kind: PrimitiveKind
+      position: Vec3
+      name?: string
+    }): {
       key: string
       persisted: Promise<void>
     }
@@ -26,6 +31,7 @@ export type PrimitivesApi = {
   create(args: {
     kind: PrimitiveKind
     position: Vec3
+    name?: string
     expectedRevision?: number
   }): Promise<{objectId: SceneObjectId; revision: number}>
 }
@@ -33,6 +39,7 @@ export type PrimitivesApi = {
 type CreateArgs = {
   kind: PrimitiveKind
   position: Vec3
+  name?: string
   expectedRevision?: number
 }
 
@@ -43,6 +50,12 @@ const createInput: JsonSchema = {
       type: 'string',
       enum: [...PRIMITIVE_KINDS],
       description: '米制基础几何体类型',
+    },
+    name: {
+      type: 'string',
+      description: '场景物件名称',
+      minLength: 1,
+      maxLength: 120,
     },
     position: {
       type: 'object',
@@ -89,7 +102,12 @@ function validateCreate(value: unknown): CreateArgs {
       'expectedRevision',
     )
   }
-  return {kind: kind as PrimitiveKind, position, expectedRevision}
+  return {
+    kind: kind as PrimitiveKind,
+    position,
+    expectedRevision,
+    name: optionalPlacementName(args),
+  }
 }
 
 export function registerPrimitiveCommands(
@@ -126,7 +144,11 @@ export function registerPrimitiveCommands(
           'Scene Runtime 未绑定 createPrimitive,无法创建基础几何体',
         )
       }
-      const placed = createPrimitive({kind: args.kind, position: args.position})
+      const placed = createPrimitive({
+        kind: args.kind,
+        position: args.position,
+        ...(args.name === undefined ? {} : {name: args.name}),
+      })
       try {
         await placed.persisted
       } catch (error) {

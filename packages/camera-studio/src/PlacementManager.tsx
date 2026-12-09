@@ -533,8 +533,15 @@ export function uniquePlacedModelKey(
   sheet: ISheet,
   label: string,
   pendingKeys: Iterable<string> = [],
+  name?: string,
 ): string {
-  const base = label.replace(/\.[^.]+$/, '').replace(/[^\w-]/g, '_') || 'model'
+  const base =
+    name?.replaceAll('/', '／') ??
+    (label
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '_')
+      .trim() ||
+      'model')
   const taken = new Set(pendingKeys)
   try {
     for (const entry of readPlacementEntries(sheet)) taken.add(entry.key)
@@ -644,10 +651,10 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
     [],
   )
   const reservePlacement = useCallback(
-    (label: string) => {
+    (label: string, name?: string) => {
       const keys = [...pendingRef.current.keys()]
       if (confirmedPlacement.current) keys.push(confirmedPlacement.current.key)
-      const key = uniquePlacedModelKey(sheet, label, keys)
+      const key = uniquePlacedModelKey(sheet, label, keys, name)
       const persisted = createPlacementWaiter(key)
       void persisted.catch(() => {})
       return {key, persisted}
@@ -841,18 +848,26 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
 
   /** 宿主和 Agent 提供明确落点,直接排队创建。 */
   const placeLibraryEntryAt = useCallback(
-    (entry: ModelEntry, point: Vec3) =>
-      enqueuePlacement(entry.name, {
-        libraryEntryId: entry.id,
-        position: point,
-      }),
-    [enqueuePlacement],
+    (entry: ModelEntry, point: Vec3, name?: string) =>
+      enqueuePlacement(
+        entry.name,
+        {
+          libraryEntryId: entry.id,
+          position: point,
+        },
+        reservePlacement(entry.name, name),
+      ),
+    [enqueuePlacement, reservePlacement],
   )
 
   const placePrimitiveAt = useCallback(
-    (kind: PrimitiveKind, point: Vec3) =>
-      enqueuePlacement(kind, {primitive: kind, position: point}),
-    [enqueuePlacement],
+    (kind: PrimitiveKind, point: Vec3, name?: string) =>
+      enqueuePlacement(
+        kind,
+        {primitive: kind, position: point},
+        reservePlacement(kind, name),
+      ),
+    [enqueuePlacement, reservePlacement],
   )
 
   const clearPending = useCallback((key: string) => {

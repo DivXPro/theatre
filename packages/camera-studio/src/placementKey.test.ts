@@ -19,9 +19,20 @@ function fakeSheet(occupied: string[] = []) {
 }
 
 describe('uniquePlacedModelKey', () => {
+  test('uses the placement name and reserves a distinct key per instance', () => {
+    const name = '前排 / 椅子'
+    expect(uniquePlacedModelKey(fakeSheet(), 'Chair.fbx', [], name)).toBe(
+      '前排 ／ 椅子',
+    )
+    expect(
+      uniquePlacedModelKey(fakeSheet(), 'Chair.fbx', ['前排 ／ 椅子'], name),
+    ).toBe('前排 ／ 椅子-2')
+  })
+
   test('文件名去扩展名,不安全字符换下划线', () => {
     expect(uniquePlacedModelKey(fakeSheet(), 'Robot.fbx')).toBe('Robot')
-    expect(uniquePlacedModelKey(fakeSheet(), 'a b.fbx')).toBe('a_b')
+    expect(uniquePlacedModelKey(fakeSheet(), 'a b.fbx')).toBe('a b')
+    expect(uniquePlacedModelKey(fakeSheet(), '椅子.fbx')).toBe('椅子')
     expect(uniquePlacedModelKey(fakeSheet(), '.fbx')).toBe('model')
   })
   test('顶层路径被占(相机/灯光/演示模型同名)时追加序号', () => {

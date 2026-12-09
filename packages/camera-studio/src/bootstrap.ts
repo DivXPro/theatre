@@ -50,6 +50,7 @@ import {
   GesturePropEditorLeft,
   GesturePropEditorRight,
 } from './gesturePropsEditor'
+import {bindSceneOutline} from './sceneOutline'
 import {createAgentRuntime} from './agent/runtime'
 import {clearSceneSheetObjects} from './agent/runtime/objectRuntime'
 import {
@@ -573,6 +574,9 @@ function acquireSession(ctx: BootCtx): void {
         listener,
       ),
   })
+  const stopOutline = ctx.config.scene?.captureOnly
+    ? undefined
+    : bindSceneOutline(agentRuntime.sheet)
   activateCameraStudioApi(agentRuntime, {
     exposeGlobal: ctx.config.agent?.exposeGlobal === true,
   })
@@ -616,6 +620,7 @@ function acquireSession(ctx: BootCtx): void {
   sessionTeardown = async () => {
     sessionTeardown = undefined
     stopObservingTheme?.()
+    stopOutline?.()
     // 先关桥接客户端(停止重连、退订任务事件、拒绝新执行),再拆 API
     // 代次——顺序不可换:dispose 硬取消在途任务会发 job 事件,客户端
     // 必须先退订,否则往已关闭的连接发报文

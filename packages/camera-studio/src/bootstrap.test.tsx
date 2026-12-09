@@ -91,6 +91,12 @@ jest.doMock('./agent/api', () => ({
 // ── 桥接客户端替身(Task 6)──────────────────────────────────
 // 真客户端会拉起 WebSocket;接线契约(配置门槛、启动/关闭时序)用桩断言,
 // 客户端自身行为由 bridgeClient.test.ts 覆盖
+const outlineUnsubSpy = jest.fn()
+const bindOutlineSpy = jest.fn(() => outlineUnsubSpy)
+jest.doMock('./sceneOutline', () => ({
+  __esModule: true,
+  bindSceneOutline: bindOutlineSpy,
+}))
 const bridgeClientCloseSpy = jest.fn()
 const createBridgeClientSpy = jest.fn(() => ({close: bridgeClientCloseSpy}))
 jest.doMock('./agent/bridgeClient', () => ({
@@ -277,6 +283,8 @@ test('2. 卸载:编辑器注销、state 订阅断开、ui.hide;重挂 ui.restore
   await h.unmount()
   await flush()
   expect(unregisterSpy).toHaveBeenCalledWith('pose')
+  expect(bindOutlineSpy).toHaveBeenCalledWith(fakeSheet)
+  expect(outlineUnsubSpy).toHaveBeenCalled()
   expect(unregisterSpy).toHaveBeenCalledWith('gestureL')
   expect(unregisterSpy).toHaveBeenCalledWith('gestureR')
   expect(stateUnsubSpy).toHaveBeenCalledTimes(1)

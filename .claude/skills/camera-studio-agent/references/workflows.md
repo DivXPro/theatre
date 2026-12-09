@@ -89,7 +89,7 @@ Commands:
 node .claude/skills/camera-studio-agent/scripts/build-model.mjs \
   ./tree.json --out ./tree.args.json
 
-# 2. Save the mesh as an asset
+# 2. Save the fixed meshes of one object as an asset
 node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call \
   assets.saveModel --args-file ./tree.args.json
 
@@ -108,6 +108,29 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call objects.get \
 Verify: step 5 returns `mounted: true`, and the model is readable from the expected camera angle.
 
 Stop when: `build-model.mjs` exits non-zero (`INVALID_ARGUMENT` means fix the recipe; `MODEL_TOO_LARGE` means reduce segments or split the model — do not retry unchanged); the `assets.saveModel` job fails (read the job `error`, do not place a missing asset); `models.create` returns `REVISION_CONFLICT` (re-read and retry once with the fresh revision).
+
+## 1c. Place a row of identical chairs
+
+1. Find one chair asset in the library or follow the asset creation steps from the previous workflow through `wait`. Use the existing `assetId` or the successful job’s `result.id` for placement in the next step.
+2. Call `models.create` eight times with that same `assetId`, once per world position. Start with `scene.getSnapshot` and chain `expectedRevision` from each write. Keep all eight returned `objectId` values.
+3. Group the chair instances when the user requests a group or the row will repeatedly move or turn together. Chairs placed along floor marks for a single layout stay independent. Use [the set grouping workflow](#1d-decide-when-to-group-set-pieces).
+4. Read back all eight IDs with `objects.get` and confirm that each is mounted at the requested position. In a test scene, call `objects.update` with Chair 3’s `objectId`, its complete new `props.position`, and the current `expectedRevision`. Read back all eight positions and compare them with the previous values. Only Chair 3 should have moved.
+
+## 1d. Decide when to group set pieces
+
+| Situation | Scene structure |
+| --- | --- |
+| The user explicitly asks to group named objects | Create or reuse a named native collection for those members, including requests to organize the outline. |
+| A defined set will repeatedly change position, orientation, or scale as a unit | Create or reuse a named collection if its members should keep their relative layout. A modular stage can group its decks, steps, and railings. A market stall can group its frame, canopy, and counters when they move together. |
+| Items share a model, a finish, a location, or a line on the floor | Keep placements independent by default. Three matching potted plants across a hallway each have their own blocking and sightlines. |
+| A few items need one coordinated adjustment | Use temporary multiselect if the current tools support the requested transform, or update their individual poses with the same delta. Preserve existing collection membership. |
+| Objects are handled, animated, or blocked independently | Keep separately controlled objects independent by default. A door leaf can swing while its frame stays put, and an actor can pick up a basket while the market stall stays in place. |
+
+Read `collections.list` and `scene.getSnapshot` before writing. Reuse a matching collection, and include only the members that need to stay together. Preserve membership of other collections unless the requested edit specifies a change. Chain `expectedRevision` from the last write.
+
+Use `collections.create` to name a group and assign member IDs. Use `collections.update` for changes to the name or membership, and `collections.delete` to dissolve the group while retaining its objects. The collection keeps each member's original `objectId` and independent transform. For a whole-group adjustment of supported static, unbound model or primitive members, use `collections.transform`. Use `objects.rename` with a member's original ID to change the displayed name of a single instance.
+
+Read the group and object summaries again to verify the membership, names, and positions. In a test scene, verify that a group move affects all intended members and a later single-member edit affects only its target. For an older active schema without a required collection command, preserve the independently placed objects and report which grouping step was unavailable.
 
 ## 2. Pose, gesture, and animation
 

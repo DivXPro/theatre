@@ -12,6 +12,7 @@ import type {AgentCommandRegistry} from './registry'
 import type {AgentRuntime} from './runtime'
 // Task 4:场景查询与选择(scene.getSnapshot / objects.list / objects.get)
 import {registerSceneCommands} from './commands/scene'
+import {registerOutlineCommands} from './commands/outline'
 import {registerSelectionCommands} from './commands/selection'
 // Task 5 + Task 14:静态属性更新(objects.update)与统一删除(objects.delete)
 import {registerObjectCommands} from './commands/objects'
@@ -59,6 +60,7 @@ export function registerAllAgentCommands(
   registerSelectionCommands(registry, runtime)
   // Task 5 + Task 14
   registerObjectCommands(registry, runtime)
+  registerOutlineCommands(registry, runtime)
   // Task 6
   registerSequenceCommands(registry, runtime)
   registerHistoryCommands(registry, runtime)

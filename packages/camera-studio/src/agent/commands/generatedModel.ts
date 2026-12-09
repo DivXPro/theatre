@@ -40,7 +40,7 @@ export const saveModelInput: JsonSchema = {
     name: {type: 'string', description: '模型资产名称'},
     meshes: {
       type: 'array',
-      description: '组成同一资产的一个或多个静态三角网格',
+      description: '组成一件可独立摆放物品的一个或多个固定三角网格',
       items: {
         type: 'object',
         properties: {

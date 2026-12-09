@@ -29,9 +29,11 @@ Require `CAMERA_STUDIO_API_URL` and `CAMERA_STUDIO_TOKEN` from the deployer. The
 - Set manga mode, shadows, halftone, or name labels: use `view.setRendering`, then read back `view.getRendering`.
 - Import an asset: upload, `assets.importModel`, then `wait`.
 - Create a new low/mid-poly stylized model: write a recipe for [references/modeling.md](references/modeling.md), run `scripts/build-model.mjs`, then `assets.saveModel`.
-- Save generated triangle meshes as a single model asset: `assets.saveModel`, then `wait`.
+- Save the fixed meshes of one independently placeable object with `assets.saveModel`, then `wait`.
 - Rebuild a high-fidelity sculpt or textured asset with primitives: stop and use `assets.importModel` with GLB/GLTF/FBX instead.
-- Place a model: `models.create` with the ID of a saved or imported model.
+- Call `models.create` once per independently placeable object. Reuse the same `assetId` for identical models. Each placement has its own `objectId` and transform.
+- Rename one placed object's display name with `objects.rename` and its existing `objectId`.
+- Create or reuse a named native collection when requested or when a defined set will repeatedly move, rotate, or scale together while keeping its relative layout. Use `collections.list` to check existing membership. For a one-off adjustment use separate edits, or temporary multiselect when it supports the requested operation. Follow [the set grouping workflow](references/workflows.md#1d-decide-when-to-group-set-pieces) for criteria, examples, and the fallback when a collection command is unavailable.
 - Retry a write after transport failure: reuse the original requestId.
 - Read after writing. A job acceptance or resource loading state is not final success.
 

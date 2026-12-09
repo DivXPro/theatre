@@ -34,6 +34,20 @@ export function requireBoolean(
   return value
 }
 
+export function optionalPlacementName(
+  args: Record<string, unknown>,
+): string | undefined {
+  if (args.name === undefined) return undefined
+  const name = requireString(args, 'name').trim()
+  if (!name || name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      'name 必须是 1–120 字符的场景物件名称',
+    )
+  }
+  return name
+}
+
 export function requireFiniteNumber(value: unknown, label: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new AgentApiError('INVALID_ARGUMENT', `${label} 必须是有限数字`)

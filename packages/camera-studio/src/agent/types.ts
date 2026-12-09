@@ -41,6 +41,11 @@ export type JsonSchema = {
   properties?: Record<string, JsonSchema>
   required?: string[]
   items?: JsonSchema
+  minItems?: number
+  uniqueItems?: boolean
+  minLength?: number
+  maxLength?: number
+  exclusiveMinimum?: number
   oneOf?: JsonSchema[]
   enum?: readonly (string | number | boolean | null)[]
   additionalProperties?: boolean | JsonSchema

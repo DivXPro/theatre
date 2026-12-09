@@ -1907,10 +1907,12 @@ export function CameraScene({
     placeLibraryEntryAt: (
       entry: ModelEntry,
       point: {x: number; y: number; z: number},
+      name?: string,
     ) => {key: string; persisted: Promise<void>}
     placePrimitiveAt: (
       kind: PrimitiveKind,
       point: {x: number; y: number; z: number},
+      name?: string,
     ) => {key: string; persisted: Promise<void>}
     enterPathEdit: (metaKey: string) => void
     exitPathEditOnBlur: () => void
@@ -1937,10 +1939,10 @@ export function CameraScene({
     const handlers: AgentSceneRuntimeHandlers = {
       // 模型:转发 placeLibraryEntryAt(Task 8 已返回 {key, persisted},
       // 与 UI 点击放置同一条落地管线)
-      createModel: ({entry, position}) =>
-        deps().placeLibraryEntryAt(entry, position),
-      createPrimitive: ({kind, position}) =>
-        deps().placePrimitiveAt(kind, position),
+      createModel: ({entry, position, name}) =>
+        deps().placeLibraryEntryAt(entry, position, name),
+      createPrimitive: ({kind, position, name}) =>
+        deps().placePrimitiveAt(kind, position, name),
       // 相机:Task 15 决策——生产绑定不自动 setActiveCameraKey。
       // create/setActive 是 spec §9 的两条显式命令,Agent 调用
       // cameras.create 不得隐性改变会话态;自动激活是 UI 顶栏

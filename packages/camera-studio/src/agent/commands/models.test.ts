@@ -189,7 +189,7 @@ describe('models.create 完成语义', () => {
     const promise = registry
       .execute(
         'models.create',
-        {assetId: modelEntry.id, position: POSITION},
+        {assetId: modelEntry.id, position: POSITION, name: '  椅子 1  '},
         ctx(),
       )
       .then((result) => {
@@ -202,6 +202,7 @@ describe('models.create 完成语义', () => {
     expect(createModel).toHaveBeenCalledWith({
       entry: modelEntry,
       position: POSITION,
+      name: '椅子 1',
     })
     await tick()
     // persisted 未 settle:命令必须保持 pending

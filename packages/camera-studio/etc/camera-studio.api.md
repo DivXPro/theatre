@@ -369,6 +369,7 @@ export type CameraStudioApi = {
     readonly scene: SceneApi;
     readonly selection: SelectionApi;
     readonly objects: ObjectsApi;
+    readonly collections: CollectionsApi;
     readonly models: ModelsApi;
     readonly primitives: PrimitivesApi;
     readonly materials: MaterialsApi;
@@ -608,6 +609,47 @@ export type CharacterPathState = {
     pathId?: SceneObjectId;
     orient: boolean;
     progress: number;
+};
+
+// @public (undocumented)
+export type CollectionsApi = {
+    list(): Promise<{
+        id: string;
+        name: string;
+        objectIds: SceneObjectId[];
+    }[]>;
+    create(args: {
+        name: string;
+        objectIds: SceneObjectId[];
+        expectedRevision?: number;
+    }): Promise<{
+        id: string;
+        revision: number;
+    }>;
+    update(args: {
+        id: string;
+        name?: string;
+        objectIds?: SceneObjectId[];
+        expectedRevision?: number;
+    }): Promise<{
+        revision: number;
+    }>;
+    delete(args: {
+        id: string;
+        expectedRevision?: number;
+    }): Promise<{
+        revision: number;
+    }>;
+    transform(args: {
+        id: string;
+        translation?: Vec3;
+        rotation?: Vec3;
+        scale?: number;
+        pivot?: Vec3;
+        expectedRevision?: number;
+    }): Promise<{
+        revision: number;
+    }>;
 };
 
 // @public
@@ -872,6 +914,11 @@ export type JsonSchema = {
     properties?: Record<string, JsonSchema>;
     required?: string[];
     items?: JsonSchema;
+    minItems?: number;
+    uniqueItems?: boolean;
+    minLength?: number;
+    maxLength?: number;
+    exclusiveMinimum?: number;
     oneOf?: JsonSchema[];
     enum?: readonly (string | number | boolean | null)[];
     additionalProperties?: boolean | JsonSchema;
@@ -1036,6 +1083,7 @@ export type ModelsApi = {
     create(args: {
         assetId: string;
         position: Vec3;
+        name?: string;
         expectedRevision?: number;
     }): Promise<{
         objectId: SceneObjectId;
@@ -1068,6 +1116,13 @@ export type ObjectsApi = {
     get(args: {
         objectId: SceneObjectId;
     }): Promise<SceneObjectSummary>;
+    rename(args: {
+        objectId: SceneObjectId;
+        name: string;
+        expectedRevision?: number;
+    }): Promise<{
+        revision: number;
+    }>;
     update(args: {
         objectId: SceneObjectId;
         props: Record<string, unknown>;
@@ -1279,6 +1334,7 @@ export type PrimitivesApi = {
     create(args: {
         kind: PrimitiveKind;
         position: Vec3;
+        name?: string;
         expectedRevision?: number;
     }): Promise<{
         objectId: SceneObjectId;
@@ -1366,6 +1422,7 @@ export type SceneObjectSummary = {
     id: SceneObjectId;
     kind: SceneObjectKind;
     key: string;
+    name?: string;
     props: Record<string, unknown> | null;
     mounted: boolean;
 };

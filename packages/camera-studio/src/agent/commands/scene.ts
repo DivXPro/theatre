@@ -6,6 +6,7 @@
  * 同时产出 SceneApi/ObjectsApi 门面类型(Task 15 由同名命令转发实现);
  * ObjectsApi 的 update/delete 由后续任务补同一接口。
  */
+import {readSavedSceneOutline} from '../../sceneOutline'
 import {getSceneObjectSummary, listSceneObjects} from '../objectResolver'
 import type {SceneObjectSummary, SceneSnapshot} from '../objectResolver'
 import type {AgentCommandRegistry} from '../registry'
@@ -24,6 +25,11 @@ export type SceneApi = {
 export type ObjectsApi = {
   list(): Promise<SceneObjectSummary[]>
   get(args: {objectId: SceneObjectId}): Promise<SceneObjectSummary>
+  rename(args: {
+    objectId: SceneObjectId
+    name: string
+    expectedRevision?: number
+  }): Promise<{revision: number}>
   update(args: {
     objectId: SceneObjectId
     props: Record<string, unknown>
@@ -41,6 +47,7 @@ const summarySchema: JsonSchema = {
     id: {type: 'string', description: '带类型场景对象 ID,如 model:Y Bot'},
     kind: {type: 'string', enum: ['model', 'camera', 'anchor', 'path']},
     key: {type: 'string'},
+    name: {type: 'string', description: '实例的自定义显示名（如已设置）'},
     props: {
       type: 'object',
       description: '当前求值属性的深拷贝;未挂载为 null',
@@ -71,6 +78,13 @@ export function registerSceneCommands(
   registry: AgentCommandRegistry,
   runtime: AgentRuntime,
 ): void {
+  function list() {
+    const {names} = readSavedSceneOutline(runtime.sheet)
+    return listSceneObjects(runtime.sheet).map((object) =>
+      withName(object, names),
+    )
+  }
+
   registry.register<Record<string, unknown>, SceneSnapshot>({
     name: 'scene.getSnapshot',
     kind: 'query',
@@ -91,7 +105,7 @@ export function registerSceneCommands(
       runtime.assertActive()
       return {
         revision: runtime.revision,
-        objects: listSceneObjects(runtime.sheet),
+        objects: list(),
       }
     },
   })
@@ -107,7 +121,7 @@ export function registerSceneCommands(
     validate: noArgs,
     execute: async () => {
       runtime.assertActive()
-      return listSceneObjects(runtime.sheet)
+      return list()
     },
   })
 
@@ -129,7 +143,19 @@ export function registerSceneCommands(
     }),
     execute: async (args) => {
       runtime.assertActive()
-      return getSceneObjectSummary(runtime.sheet, args.objectId)
+      return withName(
+        getSceneObjectSummary(runtime.sheet, args.objectId),
+        readSavedSceneOutline(runtime.sheet).names,
+      )
     },
   })
+}
+
+function withName(
+  object: SceneObjectSummary,
+  names: Record<string, string>,
+): SceneObjectSummary {
+  return Object.hasOwn(names, object.key)
+    ? {...object, name: names[object.key]}
+    : object
 }

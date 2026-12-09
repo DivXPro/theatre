@@ -21,6 +21,7 @@ import {getSceneObjectSummary} from '../objectResolver'
 import {retryPlacement} from '../../PlacementManager'
 import type {JsonSchema, SceneObjectId, Vec3} from '../types'
 import {
+  optionalPlacementName,
   requireFiniteNumber,
   requireObject,
   requireString,
@@ -36,7 +37,7 @@ declare module '../runtime' {
      * 条目,立即返回;persisted 在注册表提交 + pending 清理后兑现,
      * 挂载/加载失败或提前卸载时拒绝。
      */
-    createModel(args: {entry: ModelEntry; position: Vec3}): {
+    createModel(args: {entry: ModelEntry; position: Vec3; name?: string}): {
       key: string
       persisted: Promise<void>
     }
@@ -48,6 +49,7 @@ export type ModelsApi = {
   create(args: {
     assetId: string
     position: Vec3
+    name?: string
     expectedRevision?: number
   }): Promise<{objectId: SceneObjectId; revision: number}>
   retry(args: {
@@ -64,6 +66,7 @@ export type ModelsApi = {
 type CreateArgs = {
   assetId: string
   position: Vec3
+  name?: string
   expectedRevision?: number
 }
 
@@ -81,7 +84,17 @@ const vec3Schema: JsonSchema = {
 const createInput: JsonSchema = {
   type: 'object',
   properties: {
-    assetId: {type: 'string', description: '模型资产条目 id'},
+    assetId: {
+      type: 'string',
+      description:
+        '模型资产 ID。相同物件共用此 ID，每个场景实例单独调用 models.create',
+    },
+    name: {
+      type: 'string',
+      description: '场景物件名称',
+      minLength: 1,
+      maxLength: 120,
+    },
     position: {...vec3Schema, description: '创建位置(世界坐标)'},
     expectedRevision: {
       type: 'number',
@@ -112,7 +125,12 @@ function validateCreate(value: unknown): CreateArgs {
       'expectedRevision',
     )
   }
-  return {assetId, position, expectedRevision}
+  return {
+    assetId,
+    position,
+    expectedRevision,
+    name: optionalPlacementName(args),
+  }
 }
 
 export function registerModelCommands(
@@ -169,7 +187,11 @@ export function registerModelCommands(
           'Scene Runtime 未绑定 createModel,无法创建模型',
         )
       }
-      const placed = createModel({entry, position: args.position})
+      const placed = createModel({
+        entry,
+        position: args.position,
+        ...(args.name === undefined ? {} : {name: args.name}),
+      })
       try {
         await placed.persisted
       } catch (error) {
