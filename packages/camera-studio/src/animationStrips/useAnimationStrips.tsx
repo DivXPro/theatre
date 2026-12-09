@@ -146,9 +146,14 @@ function LegacyAnimation({
       entry.kind === 'animation' &&
       entry.aliases?.some((alias) => alias.id === value),
   )
+  const selectedName =
+    options.find((entry) => entry.id === value)?.name ??
+    replacement?.name ??
+    value
   return (
     <select
       aria-label={t('pg.strips.legacy')}
+      title={selectedName}
       value={value}
       disabled={readOnly}
       onChange={(event) => {

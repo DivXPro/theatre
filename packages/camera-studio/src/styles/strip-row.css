@@ -16,6 +16,24 @@
     text-shadow: none;
     @apply block;
   }
+
+  > select {
+    @apply flex-1 w-full min-w-0 box-border;
+    height: 22px;
+    padding: 0 4px;
+    overflow: hidden;
+    color: inherit;
+    background: var(
+      --cs-theme-input-background,
+      var(--theatre-input-bg, #1d2024)
+    );
+    border: 1px solid var(--cs-theme-border, var(--theatre-panel-border, #555));
+    border-radius: var(--cs-theme-radius, 4px);
+    font: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color-scheme: var(--cs-color-scheme, inherit);
+  }
 }
 
 .cs-strip-row-object-actions {
