@@ -18,7 +18,7 @@ import {Atom, prism, val} from '@dreamerbird/dataverse'
 import useLockSet from '@dreamerbird/studio/uiComponents/useLockSet'
 import {usePresenceListenersOnRootElement} from '@dreamerbird/studio/uiComponents/usePresence'
 import {__private} from '@dreamerbird/core'
-import {transportBarHeight} from '@dreamerbird/studio/panels/SequenceEditorPanel/TransportBar'
+import {collapsedTimelineHeight} from '@dreamerbird/studio/panels/SequenceEditorPanel/TransportBar'
 const {isSheetObject} = __private.instanceTypes
 
 const panelTop = 52
@@ -34,7 +34,7 @@ const Container = styled.div<{$pin: boolean; $dockTop?: number}>`
   height: fit-content;
   --timeline-top: ${({$dockTop}) =>
     $dockTop === undefined
-      ? `calc(100% - ${transportBarHeight + 12}px)`
+      ? `calc(100% - ${collapsedTimelineHeight})`
       : `${$dockTop}px`};
   max-height: max(0px, calc(var(--timeline-top) - var(--inspector-top) - 12px));
   flex-direction: column;

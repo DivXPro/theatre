@@ -16,9 +16,11 @@ import {
   useProjectUserEditingCancel,
 } from '@dreamerbird/studio/projectUserEditing'
 import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
+import {timelineSafeArea} from './safeArea'
 
 /** 工具条行高:比原 18px 标题栏高一点,容得下按钮;配色/字号沿用 TitleBar */
 export const transportBarHeight = 36
+export const collapsedTimelineHeight = `calc(${transportBarHeight}px + ${timelineSafeArea.bottom})`
 
 const Bar = styled.div`
   height: ${transportBarHeight}px;
@@ -28,9 +30,10 @@ const Bar = styled.div`
   align-items: center;
   gap: 4px;
   padding: 0 10px;
+  padding-left: calc(10px + ${timelineSafeArea.left});
+  padding-right: calc(10px + ${timelineSafeArea.right});
   color: var(--theatre-text-secondary);
   border-bottom: 1px solid var(--theatre-panel-border);
-  border-radius: var(--theatre-panel-radius) var(--theatre-panel-radius) 0 0;
   background-color: var(--theatre-panel-bg-95);
   font-size: 11px;
   font-weight: 500;

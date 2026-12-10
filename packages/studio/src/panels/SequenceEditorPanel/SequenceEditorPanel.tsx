@@ -3,7 +3,7 @@ import {usePrism, useVal} from '@dreamerbird/react'
 import {valToAtom} from '@dreamerbird/utils/valToAtom'
 import {prism, val} from '@dreamerbird/dataverse'
 import React, {useEffect, useLayoutEffect, useState} from 'react'
-import styled from 'styled-components'
+import styled, {css} from 'styled-components'
 
 import DopeSheet from './DopeSheet/DopeSheet'
 import GraphEditor from './GraphEditor/GraphEditor'
@@ -31,13 +31,21 @@ import {
   getSequenceEditorView,
   onRevealAdditionalSequenceRows,
 } from './additionalRows'
+import {
+  type SafeAreaInsets,
+  timelineSafeArea,
+  useSafeAreaInsets,
+} from './safeArea'
 const {isSheetObject} = __private.instanceTypes
 
-const Container = styled(PanelWrapper)`
+const dockChrome = css`
   z-index: ${panelZIndexes.sequenceEditorPanel};
-  border-radius: var(--theatre-panel-radius);
   background: var(--theatre-panel-bg-95);
-  box-shadow: inset 0 0 0 1px var(--theatre-panel-border);
+  box-shadow: 0 -1px var(--theatre-panel-border);
+`
+
+const Container = styled(PanelWrapper)`
+  ${dockChrome};
 `
 
 const LeftBackground = styled.div`
@@ -52,13 +60,18 @@ const LeftBackground = styled.div`
 
 // 工具条之下是原布局的全部内容:内部组件都按绝对定位排,套一层偏移容器
 // 就不用动 tree/layout 里那套纵向坐标
-const ContentBody = styled.div<{$sidebarWidth: number; $offset?: number}>`
+const ContentBody = styled.div<{
+  $sidebarWidth: number
+  $offset?: number
+}>`
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: ${timelineSafeArea.bottom};
   top: ${({$offset = transportBarHeight}) => $offset}px;
-  border-radius: 0 0 var(--theatre-panel-radius) var(--theatre-panel-radius);
+  box-sizing: border-box;
+  padding-left: ${timelineSafeArea.left};
+  padding-right: ${timelineSafeArea.right};
   overflow: clip;
   display: grid;
   grid-template-columns: minmax(0, 1fr) ${({$sidebarWidth}) => $sidebarWidth}px;
@@ -88,13 +101,12 @@ const TimelineSidebar = styled.aside`
 // 收拢后的停靠条:贴屏幕底边撑满,只剩一行工具条
 const CollapsedDock = styled.div`
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
-  z-index: ${panelZIndexes.sequenceEditorPanel};
-  background-color: var(--theatre-panel-bg-95);
-  border-radius: var(--theatre-panel-radius);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding-bottom: ${timelineSafeArea.bottom};
   overflow: clip;
+  ${dockChrome};
   ${pointerEventsAutoInNormalMode};
 `
 
@@ -157,6 +169,7 @@ function useHasAnyTracks(sheet: Sheet | undefined): boolean {
 const SequenceEditorPanel: React.FC<{
   onDockTopChange?: (top: number | undefined) => void
 }> = ({onDockTopChange}) => {
+  const safeArea = useSafeAreaInsets()
   // 收拢状态只是临时 UI 态,不进历史(不想产生撤销步)、不持久化。
   // null = 用户没手动切换过,跟随默认:没有任何关键帧轨道时收拢,有轨道时展开;
   // 一旦用户点过收拢/展开按钮,就以用户的选择为准
@@ -178,7 +191,7 @@ const SequenceEditorPanel: React.FC<{
 
   if (collapsed) {
     return (
-      <CollapsedDock>
+      <CollapsedDock data-panel-id="sequenceEditor">
         <TransportBar
           sheet={sheet}
           collapsed
@@ -194,11 +207,6 @@ const SequenceEditorPanel: React.FC<{
       defaultPosition={defaultPosition}
       minDims={minDims}
       docked="bottom"
-      dockInsets={{
-        left: 12,
-        right: 12,
-        bottom: 12,
-      }}
       defaultDockHeight={210}
     >
       <Content
@@ -206,6 +214,7 @@ const SequenceEditorPanel: React.FC<{
         onCollapse={() => setCollapsedOverride(true)}
         onDockTopChange={onDockTopChange}
         editorView={editorView}
+        safeArea={safeArea}
       />
     </BasePanel>
   )
@@ -216,7 +225,8 @@ const Content: React.FC<{
   onCollapse: () => void
   onDockTopChange?: (top: number | undefined) => void
   editorView: ReturnType<typeof getSequenceEditorView>
-}> = ({sheet, onCollapse, onDockTopChange, editorView}) => {
+  safeArea: SafeAreaInsets
+}> = ({sheet, onCollapse, onDockTopChange, editorView, safeArea}) => {
   const {dims} = usePanel()
   useLayoutEffect(() => {
     onDockTopChange?.(sheet ? dims.top : undefined)
@@ -228,12 +238,16 @@ const Content: React.FC<{
   usePresenceListenersOnRootElement(containerNode)
   return usePrism(() => {
     if (!sheet) return <></>
+    const contentWidth = Math.max(
+      0,
+      dims.width - safeArea.left - safeArea.right,
+    )
 
     if (editorView) {
       return (
         <Container>
           <ContentBody
-            $sidebarWidth={Math.min(320, Math.floor(dims.width * 0.45))}
+            $sidebarWidth={Math.min(320, Math.floor(contentWidth * 0.45))}
             $offset={0}
           >
             <EditorTimelineArea data-sequence-editor-tracks="">
@@ -259,14 +273,17 @@ const Content: React.FC<{
           .find(Boolean)
       : null
     const sidebarWidth = sidebar
-      ? Math.min(280, Math.floor(dims.width * 0.45))
+      ? Math.min(280, Math.floor(contentWidth * 0.45))
       : 0
     const panelSize = prism.memo(
       'panelSize',
       (): PanelDims => {
         // 顶部让出工具条一行,其余交给原布局
-        const width = dims.width - sidebarWidth
-        const height = dims.height - transportBarHeight
+        const width = contentWidth - sidebarWidth
+        const height = Math.max(
+          0,
+          dims.height - transportBarHeight - safeArea.bottom,
+        )
         return {
           width: width,
           height: height,
@@ -274,11 +291,11 @@ const Content: React.FC<{
           widthWithoutBorder: Math.max(0, width - 2),
           heightWithoutBorder: Math.max(0, height - 4),
 
-          screenX: dims.left,
+          screenX: dims.left + safeArea.left,
           screenY: dims.top + transportBarHeight,
         }
       },
-      [dims, sidebarWidth],
+      [dims, sidebarWidth, contentWidth, safeArea.bottom, safeArea.left],
     )
 
     const panelSizeP = valToAtom('panelSizeP', panelSize).pointer
@@ -341,7 +358,7 @@ const Content: React.FC<{
         </ContentBody>
       </Container>
     )
-  }, [dims, containerNode, sheet, onCollapse, editorView])
+  }, [dims, containerNode, sheet, onCollapse, editorView, safeArea])
 }
 
 export default SequenceEditorPanel

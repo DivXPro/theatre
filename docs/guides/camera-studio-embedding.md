@@ -93,6 +93,9 @@ export function CameraPage() {
 与[专项指南](./camera-studio-agent-js-api.md)。`hasTemporaryChanges()` 可用于判
 断拖拽等尚未提交的编辑预览,宿主替换场景前应先检查它。
 
+移动端全屏宿主应在 viewport meta 标签的 `content` 中加入 `viewport-fit=cover`。
+时间轴背景会铺到视口底边，工具条和轨道会按浏览器提供的安全区留出内边距。
+
 ### config 全字段参考
 
 | 字段                    | 类型                                                     | 缺省            | 说明                                                                                                |

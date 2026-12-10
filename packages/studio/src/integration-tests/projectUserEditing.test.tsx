@@ -388,6 +388,58 @@ test('selecting an object on a sheet without tracks keeps the timeline collapsed
   }
 })
 
+test('the timeline occupies the full bottom edge before and after expanding', async () => {
+  const [{default: SequenceEditorPanel}, {ProvideLogger}, {setupTestSheet}] =
+    await Promise.all([
+      import(
+        '@dreamerbird/studio/panels/SequenceEditorPanel/SequenceEditorPanel'
+      ),
+      import('@dreamerbird/studio/uiComponents/useLogger'),
+      import('./testUtils'),
+    ])
+  const {sheet, studio} = await setupTestSheet({
+    staticOverrides: {byObject: {}},
+  })
+  const {container, root} = createMountedRoot()
+  const logger = createTheatreInternalLogger().getLogger()
+  const panel = () =>
+    container.querySelector<HTMLElement>('[data-panel-id="sequenceEditor"]')!
+
+  try {
+    await act(async () => {
+      studio.publicApi.setSelection([sheet.publicApi])
+      root.render(
+        <ProvideLogger logger={logger}>
+          <SequenceEditorPanel />
+        </ProvideLogger>,
+      )
+    })
+    expect(panel()).not.toBeNull()
+    const collapsed = getComputedStyle(panel())
+    expect([collapsed.left, collapsed.right, collapsed.bottom]).toEqual([
+      '0px',
+      '0px',
+      '0px',
+    ])
+
+    await act(async () => {
+      panel()
+        .querySelector<HTMLButtonElement>('[title="Expand timeline"]')!
+        .click()
+    })
+    const {left, top, width, height} = panel().style
+    expect(left).toBe('0px')
+    expect(parseFloat(width)).toBe(window.innerWidth)
+    expect(parseFloat(top) + parseFloat(height)).toBe(window.innerHeight)
+  } finally {
+    await act(async () => {
+      root.unmount()
+      studio.publicApi.setSelection([])
+    })
+    container.remove()
+  }
+})
+
 test('global UI undo and redo respect a lock regardless of outline selection', async () => {
   const useKeyboardShortcuts =
     require('@dreamerbird/studio/UIRoot/useKeyboardShortcuts')

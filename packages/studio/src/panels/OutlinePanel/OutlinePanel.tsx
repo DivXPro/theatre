@@ -9,6 +9,7 @@ import {Atom, prism, val} from '@dreamerbird/dataverse'
 import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
 import {useT} from '@dreamerbird/studio/i18n'
 import {timelineSheet} from '@dreamerbird/studio/selectors'
+import {collapsedTimelineHeight} from '@dreamerbird/studio/panels/SequenceEditorPanel/TransportBar'
 
 const headerHeight = `44px`
 export const outlineContentId = 'theatre-outline-content'
@@ -31,7 +32,7 @@ const Container = styled.div<{
   height: fit-content;
   --outliner-available-height: ${({$dockTop}) =>
     $dockTop === undefined
-      ? 'calc(100% - var(--outliner-top) - 52px)'
+      ? `max(0px, calc(100% - var(--outliner-top) - ${collapsedTimelineHeight} - 12px))`
       : `max(0px, calc(${$dockTop - 12}px - var(--outliner-top)))`};
   max-height: var(--outliner-available-height);
   overflow-y: scroll;
