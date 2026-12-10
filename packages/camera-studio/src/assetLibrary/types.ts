@@ -21,6 +21,22 @@ export type ModelEntry = {
   createdAt: number
 }
 
+export type PoseCoordinateSystem =
+  | {version: 1; space: 'legacy-y-bot'}
+  | {
+      version: 1
+      space: 'skeleton'
+      bones: Record<
+        string,
+        {
+          parent: string | null
+          rotation: [number, number, number, number]
+          position: [number, number, number]
+          parentRotation: [number, number, number, number]
+        }
+      >
+    }
+
 export type PoseEntry = {
   id: string
   kind: 'pose'
@@ -28,6 +44,7 @@ export type PoseEntry = {
   rig: RigId
   /** 缩略图 blob id(QBX 手势:源包内嵌预览图,管线期导出随包播种) */
   thumbnailId?: string
+  coordinateSystem?: PoseCoordinateSystem
   bones: Record<
     string,
     {

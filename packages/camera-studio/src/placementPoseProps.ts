@@ -6,7 +6,14 @@ import {Quaternion} from 'three'
 import type {Bone, Object3D} from 'three'
 import {defaultT as translate} from './i18n'
 import {poseInterpolate} from './poseMode/poseInterpolate'
-import {resolvePoseBones} from './poseMode/poseLibResolve'
+import {
+  resolvePoseBones,
+  resolveLibPoseCoordinateSystem,
+} from './poseMode/poseLibResolve'
+import {
+  captureRestCoordinates,
+  convertSkeletonPose,
+} from './poseMode/poseCoordinates'
 import type {PoseBones} from './poseMode/poseOverride'
 import {parsePoseValue} from './poseMode/poseValue'
 import {resolveControlSpec} from './poseMode/controlSpec'
@@ -29,33 +36,40 @@ export function isPoseEntryUsed(poseJson: string, entryId: string): boolean {
 }
 
 function createPlacementPoseResolver(model: Object3D): typeof resolvePoseBones {
+  const targetCoordinates = captureRestCoordinates(model)
   const hips = model.getObjectByName(MIXAMO_HIPS) as Bone | undefined
-  if (!hips?.isBone) return resolvePoseBones
-
   const targetParentInPlacementSpace = new Quaternion()
-  for (
-    let ancestor = hips.parent;
-    ancestor && ancestor !== model.parent;
-    ancestor = ancestor.parent
-  ) {
-    targetParentInPlacementSpace.premultiply(ancestor.quaternion)
+  if (hips?.isBone) {
+    for (
+      let ancestor = hips.parent;
+      ancestor && ancestor !== model.parent;
+      ancestor = ancestor.parent
+    ) {
+      targetParentInPlacementSpace.premultiply(ancestor.quaternion)
+    }
   }
-  if (targetParentInPlacementSpace.equals(new Quaternion())) {
-    return resolvePoseBones
-  }
-
   const yBotToTargetParent = targetParentInPlacementSpace.normalize().invert()
   const convertedPoses = new WeakMap<PoseBones, PoseBones>()
   return (value) => {
     const bones = resolvePoseBones(value)
-    if (!bones || value?.kind !== 'lib' || !value.id.startsWith('seed-pose-')) {
-      return bones
-    }
-    const presetHips = bones[MIXAMO_HIPS]
-    if (!presetHips?.rotation) return bones
-
+    if (!bones || value?.kind !== 'lib') return bones
     const cached = convertedPoses.get(bones)
     if (cached) return cached
+    const coordinates = resolveLibPoseCoordinateSystem(value.id)
+    if (coordinates?.space === 'skeleton') {
+      const converted = convertSkeletonPose(
+        bones,
+        coordinates,
+        targetCoordinates,
+      )
+      if (converted) convertedPoses.set(bones, converted)
+      return converted
+    }
+    const legacy =
+      coordinates?.space === 'legacy-y-bot' ||
+      (!coordinates && value.id.startsWith('seed-pose-'))
+    const presetHips = bones[MIXAMO_HIPS]
+    if (!legacy || !presetHips?.rotation || !hips?.isBone) return bones
     const rotation = new Quaternion()
       .fromArray(presetHips.rotation)
       .premultiply(yBotToTargetParent)

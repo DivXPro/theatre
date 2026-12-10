@@ -5,6 +5,7 @@ import {createGLTFLoader} from './gltfLoader'
 import {createResourceUrlModifier} from './gltfResourceSet'
 import {exportAnimationGLB, exportModelGLB} from './exportGLB'
 import {hashBytes} from './hash'
+import {animatedPoseChannels, extractGlbPose} from './glbPose'
 import type {Library} from './library'
 import {collectBoneNames, meshStats, rigIdOf} from './rig'
 import type {AnimationEntry, ModelEntry, PoseEntry} from './types'
@@ -98,6 +99,7 @@ export type ImportItem =
       sourceFile?: string
       rig: string
       bones: PoseEntry['bones']
+      coordinateSystem?: PoseEntry['coordinateSystem']
     }
   | {
       type: 'skip'
@@ -155,6 +157,11 @@ export async function planImport(
   library: Pick<Library, 'listEntries'>,
   deps: ImportDeps,
   tr: TFunction = translate,
+  options: {
+    glbAsPose?: boolean
+    targetRig?: string
+    targetBoneNames?: string[]
+  } = {},
 ): Promise<ImportPlan> {
   const existing = await library.listEntries()
   const items: ImportItem[] = []
@@ -182,6 +189,9 @@ export async function planImport(
           sourceFile: file.name,
           rig: parsed.rig,
           bones: parsed.bones,
+          ...(parsed.coordinateSystem && {
+            coordinateSystem: parsed.coordinateSystem,
+          }),
         })
       }
       continue
@@ -197,6 +207,49 @@ export async function planImport(
         sourceFile: file.name,
         reason: tr('pg.import.reason.parseFailed'),
       })
+      continue
+    }
+    if (
+      /\.glb$/i.test(file.name) &&
+      (options.glbAsPose || /\.pose\.glb$/i.test(file.name))
+    ) {
+      const sourceRig = rigIdOf(loaded.root)
+      const animationNodes = sourceRig === 'static'
+      const channels =
+        animationNodes && loaded.animations[0]
+          ? animatedPoseChannels(loaded.root, loaded.animations[0])
+          : undefined
+      const targetNames = new Set(options.targetBoneNames ?? [])
+      const matchingTarget =
+        !!options.targetRig &&
+        !!channels?.size &&
+        [...channels.keys()].every(
+          (node) => node.name && targetNames.has(node.name),
+        )
+      const rig = animationNodes
+        ? matchingTarget
+          ? options.targetRig
+          : undefined
+        : sourceRig
+      const pose = rig
+        ? extractGlbPose(loaded.root, loaded.animations, animationNodes)
+        : undefined
+      if (!rig || !pose || !Object.keys(pose.bones).length) {
+        items.push({
+          type: 'skip',
+          name: file.name,
+          sourceFile: file.name,
+          reason: tr('pg.import.reason.noContent'),
+        })
+      } else {
+        items.push({
+          type: 'pose',
+          name: baseName(file.name),
+          sourceFile: file.name,
+          rig,
+          ...pose,
+        })
+      }
       continue
     }
     const cls = classifyModel(loaded.root, loaded.animations)
@@ -402,6 +455,9 @@ export async function executeImport(
           name: item.name,
           rig: item.rig,
           bones: item.bones,
+          ...(item.coordinateSystem && {
+            coordinateSystem: item.coordinateSystem,
+          }),
           createdAt: Date.now(),
         })
       }

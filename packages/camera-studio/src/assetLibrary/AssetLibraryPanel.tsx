@@ -353,6 +353,7 @@ export function AssetLibraryPanel({
   onPlacePreset,
   onDragStartPreset,
   filterRig,
+  targetBoneNames,
   onClose,
   onApplyAnimation,
   onApplyPose,
@@ -373,6 +374,7 @@ export function AssetLibraryPanel({
   onPlacePreset?: (preset: PathPreset) => void
   onDragStartPreset?: (preset: PathPreset) => void
   filterRig?: string
+  targetBoneNames?: string[]
   onClose: () => void
   onApplyAnimation?: (entry: AnimationEntry) => void
   onApplyPose?: (entry: PoseEntry) => void
@@ -481,7 +483,13 @@ export function AssetLibraryPanel({
     if (!files?.length || !canCommit?.()) return
     setBusy(true)
     try {
-      const p = await planImport([...files], getLibrary(), realImportDeps(), t)
+      const p = await planImport(
+        [...files],
+        getLibrary(),
+        realImportDeps(),
+        t,
+        {glbAsPose: kind === 'pose', targetRig: filterRig, targetBoneNames},
+      )
       if (!mountedRef.current || !canCommit()) return
       setChoices(p.similar.map(() => 'reuse'))
       setDraft({plan: p, canCommit})

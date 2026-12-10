@@ -6,11 +6,19 @@
  * 总是新建条目),缓存不失效。
  */
 import {getLibrary} from '../assetLibrary/library'
+import type {PoseCoordinateSystem} from '../assetLibrary/types'
 import type {PoseBones} from './poseOverride'
 import type {PosePropValue} from './poseValue'
 
 const cache = new Map<string, PoseBones>()
+const coordinateSystems = new Map<string, PoseCoordinateSystem>()
 const warned = new Set<string>()
+
+export function resolveLibPoseCoordinateSystem(
+  id: string,
+): PoseCoordinateSystem | undefined {
+  return coordinateSystems.get(id)
+}
 
 export function resolveLibPoseBones(id: string): PoseBones | null {
   const bones = cache.get(id)
@@ -39,7 +47,11 @@ export async function prefetchLibPoses(
     missing.map(async (id) => {
       try {
         const entry = await getLibrary().getEntry(id)
-        if (entry?.kind === 'pose') cache.set(id, entry.bones)
+        if (entry?.kind === 'pose') {
+          cache.set(id, entry.bones)
+          if (entry.coordinateSystem)
+            coordinateSystems.set(id, entry.coordinateSystem)
+        }
       } catch (err) {
         console.warn('[pose] 库姿势加载失败', id, err)
       }
@@ -49,11 +61,18 @@ export async function prefetchLibPoses(
 }
 
 /** 测试与已知好数据(如刚解析过的库面板列表)直填缓存 */
-export function __primeLibPoseCache(id: string, bones: PoseBones): void {
+export function __primeLibPoseCache(
+  id: string,
+  bones: PoseBones,
+  coordinateSystem?: PoseCoordinateSystem,
+): void {
   cache.set(id, bones)
+  if (coordinateSystem) coordinateSystems.set(id, coordinateSystem)
+  else coordinateSystems.delete(id)
 }
 
 export function __resetLibPoseCache(): void {
   cache.clear()
+  coordinateSystems.clear()
   warned.clear()
 }

@@ -164,3 +164,71 @@ test('旧场景保存的空骨骼动作轨允许应用默认姿势', () => {
     shouldApplyPoseWhenIdle(false, false, hasSkeletalStripLayer(state)),
   ).toBe(true)
 })
+
+test('明确标记的旧版姿势即使 ID 改变也转换父级坐标', () => {
+  const armature = new Group()
+  armature.rotation.x = Math.PI / 2
+  const hips = new Bone()
+  hips.name = 'mixamorigHips'
+  armature.add(hips)
+  const preset = getBuiltinPose('seed-pose-stand-relaxed')!
+  __primeLibPoseCache('installed-pose', preset.bones, {
+    version: 1,
+    space: 'legacy-y-bot',
+  })
+  const {resolveBones} = posePropConfigShape(armature)
+  applyPose(
+    armature,
+    resolveBones(parsePoseValue(serializeLibPose('installed-pose')))!,
+  )
+  expect(
+    hips.getWorldQuaternion(new Quaternion()).angleTo(new Quaternion()),
+  ).toBeCloseTo(0.252, 3)
+})
+
+test('骨架坐标姿势按来源和目标的静止轴转换并只输出声明的通道', () => {
+  const root = new Group()
+  const hips = new Bone()
+  hips.name = 'hips'
+  hips.rotation.z = Math.PI / 2
+  root.add(hips)
+  const hand = new Bone()
+  hand.name = 'hand'
+  hips.add(hand)
+  const {resolveBones} = posePropConfigShape(root)
+  __primeLibPoseCache(
+    'portable-pose',
+    {hips: {rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2]}},
+    {
+      version: 1,
+      space: 'skeleton',
+      bones: {
+        hips: {
+          parent: null,
+          rotation: [0, 0, 0, 1],
+          position: [0, 0, 0],
+          parentRotation: [0, 0, 0, 1],
+        },
+        hand: {
+          parent: 'hips',
+          rotation: [0, 0, 0, 1],
+          position: [0, 0, 0],
+          parentRotation: [0, 0, 0, 1],
+        },
+      },
+    },
+  )
+  const result = resolveBones(
+    parsePoseValue(serializeLibPose('portable-pose')),
+  )!
+  expect(Object.keys(result)).toEqual(['hips'])
+  expect(result.hips.position).toBeUndefined()
+  const expected = new Quaternion()
+    .setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2)
+    .multiply(
+      new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2),
+    )
+  expect(
+    new Quaternion().fromArray(result.hips.rotation!).angleTo(expected),
+  ).toBeCloseTo(0, 5)
+})

@@ -1,5 +1,9 @@
 import {
   AnimationClip,
+  QuaternionKeyframeTrack,
+  VectorKeyframeTrack,
+  SkinnedMesh,
+  Skeleton,
   Bone,
   Group,
   BoxGeometry,
@@ -282,4 +286,229 @@ describe('executeImport', () => {
       cause: new Error('disk full'),
     })
   })
+})
+
+it('imports pose coordinate metadata into the library', async () => {
+  const coordinateSystem = {
+    version: 1,
+    space: 'skeleton',
+    bones: {
+      Hips: {
+        parent: null,
+        rotation: [0, 0, 0, 1],
+        position: [0, 0, 0],
+        parentRotation: [0, 0, 0, 1],
+      },
+    },
+  }
+  const pose = new File(
+    [
+      JSON.stringify({
+        rig: 'rig-x',
+        bones: {Hips: {rotation: [0, 0, 0, 1]}},
+        coordinateSystem,
+      }),
+    ],
+    'pose.pose.json',
+  )
+  const backend = memoryBackend()
+  const lib = new Library({sources: [backend]})
+  const plan = await planImportZh([pose], backend, depsFor({}))
+  await executeImport(plan, [], lib)
+  expect((await backend.listEntries())[0]).toMatchObject({coordinateSystem})
+})
+
+describe('GLB pose import', () => {
+  it('samples the first animation at time zero and keeps the source rest skeleton', async () => {
+    const root = skinnedModel('Hips')
+    const animation = new AnimationClip('pose', 1, [
+      new QuaternionKeyframeTrack(
+        'Hips.quaternion',
+        [0, 1],
+        [0, 0, 0.70710678, 0.70710678, 0, 0, 0, 1],
+      ),
+    ])
+    const backend = memoryBackend()
+    const plan = await planImport(
+      [file('pose.glb')],
+      backend,
+      depsFor({'pose.glb': {root, animations: [animation]}}),
+      zhT,
+      {glbAsPose: true},
+    )
+    expect(plan.items).toHaveLength(1)
+    expect(plan.items[0]).toMatchObject({
+      type: 'pose',
+      bones: {Hips: {rotation: [0, 0, expect.any(Number), expect.any(Number)]}},
+      coordinateSystem: {
+        space: 'skeleton',
+        bones: {Hips: {rotation: [0, 0, 0, 1]}},
+      },
+    })
+    const item = plan.items[0]
+    if (item.type !== 'pose') throw new Error('Expected pose')
+    expect(item.bones.Hips.rotation![2]).toBeCloseTo(Math.SQRT1_2)
+    const lib = new Library({sources: [backend]})
+    await executeImport(plan, [], lib)
+    expect((await backend.listEntries())[0]).toMatchObject({
+      kind: 'pose',
+      coordinateSystem: {space: 'skeleton'},
+    })
+  })
+
+  it('imports a static skeleton GLB as a pose when explicitly requested', async () => {
+    const root = new Group()
+    const hips = new Bone()
+    hips.name = 'Hips'
+    hips.rotation.z = 0.4
+    root.add(hips)
+    const plan = await planImport(
+      [file('pose.glb')],
+      memoryBackend(),
+      depsFor({'pose.glb': {root, animations: []}}),
+      zhT,
+      {glbAsPose: true},
+    )
+    expect(plan.items).toHaveLength(1)
+    expect(plan.items[0]).toMatchObject({
+      type: 'pose',
+      bones: {Hips: {rotation: expect.any(Array)}},
+    })
+  })
+
+  it('recovers bind-pose axes from a static skinned GLB', async () => {
+    const root = new Group()
+    const hips = new Bone()
+    hips.name = 'Hips'
+    const mesh = new SkinnedMesh(new BoxGeometry(), new MeshBasicMaterial())
+    root.add(hips, mesh)
+    root.updateMatrixWorld(true)
+    mesh.bind(new Skeleton([hips]))
+    hips.rotation.z = Math.PI / 2
+    root.updateMatrixWorld(true)
+    const plan = await planImport(
+      [file('posed.glb')],
+      memoryBackend(),
+      depsFor({'posed.glb': {root, animations: []}}),
+      zhT,
+      {glbAsPose: true},
+    )
+    const item = plan.items[0]
+    if (item.type !== 'pose' || item.coordinateSystem?.space !== 'skeleton')
+      throw new Error('Expected pose with bind skeleton')
+    expect(item.bones.Hips.rotation![2]).toBeCloseTo(Math.SQRT1_2)
+    expect(item.coordinateSystem.bones.Hips.rotation[2]).toBeCloseTo(0)
+  })
+
+  it('does not reinterpret an ordinary model import as a pose', async () => {
+    const root = skinnedModel('Hips')
+    const plan = await planImport(
+      [file('model.glb')],
+      memoryBackend(),
+      depsFor({'model.glb': {root, animations: []}}),
+      zhT,
+    )
+    expect(plan.items.map((item) => item.type)).toEqual(['model'])
+  })
+})
+
+describe('GLB animation pose channels', () => {
+  it('imports matching animation-only nodes using the selected character rig', async () => {
+    const root = new Group()
+    const hips = new Group()
+    hips.name = 'Hips'
+    root.add(hips)
+    const arm = new Group()
+    arm.name = 'Arm'
+    hips.add(arm)
+    const animation = new AnimationClip('pose', 1, [
+      new QuaternionKeyframeTrack(
+        'Arm.quaternion',
+        [0, 1],
+        [0, 0, 0.70710678, 0.70710678, 0, 0, 0, 1],
+      ),
+    ])
+    const plan = await planImport(
+      [file('pose.glb')],
+      memoryBackend(),
+      depsFor({'pose.glb': {root, animations: [animation]}}),
+      zhT,
+      {
+        glbAsPose: true,
+        targetRig: 'rig-target',
+        targetBoneNames: ['Hips', 'Arm'],
+      },
+    )
+    expect(plan.items[0]).toMatchObject({
+      type: 'pose',
+      rig: 'rig-target',
+      bones: {Arm: {rotation: expect.any(Array)}},
+    })
+    const item = plan.items[0]
+    if (item.type !== 'pose') throw new Error('Expected pose')
+    expect(Object.keys(item.bones)).toEqual(['Arm'])
+    expect(item.bones.Arm.position).toBeUndefined()
+    expect(item.coordinateSystem).toBeUndefined()
+  })
+
+  it('does not bind animation-only tracks to an incompatible character', async () => {
+    const root = new Group()
+    const arm = new Group()
+    arm.name = 'OtherArm'
+    root.add(arm)
+    const animation = new AnimationClip('pose', 1, [
+      new QuaternionKeyframeTrack(
+        'OtherArm.quaternion',
+        [0, 1],
+        [0, 0, 0, 1, 0, 0, 0, 1],
+      ),
+    ])
+    const plan = await planImport(
+      [file('pose.glb')],
+      memoryBackend(),
+      depsFor({'pose.glb': {root, animations: [animation]}}),
+      zhT,
+      {glbAsPose: true, targetRig: 'rig-target', targetBoneNames: ['Arm']},
+    )
+    expect(plan.items[0].type).toBe('skip')
+  })
+
+  it('preserves only authored channels for a skinned partial animation', async () => {
+    const root = skinnedModel('Hips', 'Arm')
+    const animation = new AnimationClip('pose', 1, [
+      new QuaternionKeyframeTrack(
+        'Arm.quaternion',
+        [0, 1],
+        [0, 0, 0.70710678, 0.70710678, 0, 0, 0, 1],
+      ),
+    ])
+    const plan = await planImport(
+      [file('pose.glb')],
+      memoryBackend(),
+      depsFor({'pose.glb': {root, animations: [animation]}}),
+      zhT,
+      {glbAsPose: true},
+    )
+    const item = plan.items[0]
+    if (item.type !== 'pose') throw new Error('Expected pose')
+    expect(Object.keys(item.bones)).toEqual(['Arm'])
+    expect(Object.keys(item.bones.Arm)).toEqual(['rotation'])
+  })
+})
+
+it('retains an authored position track without inventing rotation', async () => {
+  const root = skinnedModel('Hips', 'Arm')
+  const animation = new AnimationClip('pose', 1, [
+    new VectorKeyframeTrack('Hips.position', [0, 1], [1, 2, 3, 4, 5, 6]),
+  ])
+  const plan = await planImport(
+    [file('pose.glb')],
+    memoryBackend(),
+    depsFor({'pose.glb': {root, animations: [animation]}}),
+    zhT,
+    {glbAsPose: true},
+  )
+  const item = plan.items[0]
+  if (item.type !== 'pose') throw new Error('Expected pose')
+  expect(item.bones).toEqual({Hips: {position: [1, 2, 3]}})
 })

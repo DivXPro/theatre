@@ -2183,6 +2183,11 @@ export function CameraScene({
                 applyDisabled={!canApplyPose}
                 disabled={rigLoading}
                 filterRig={selectedRig}
+                targetBoneNames={
+                  selectedPlacementInstance
+                    ? collectBoneNames(selectedPlacementInstance)
+                    : undefined
+                }
                 poseStatus={poseStatus}
                 poseKeyframeCount={poseKeyframeCount}
                 onWritePoseKeyframe={onWritePoseKeyframe}

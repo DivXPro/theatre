@@ -11,6 +11,7 @@
  * 调用方负责:name 的来源(UI 弹 prompt / Agent 参数)与错误映射。
  */
 import type {Object3D} from 'three'
+import {getRestCoordinates} from './poseCoordinates'
 import {capturePose} from '../assetLibrary/pose'
 import {rigIdOf} from '../assetLibrary/rig'
 import type {Library} from '../assetLibrary/library'
@@ -37,6 +38,9 @@ export async function savePoseFromInstance(args: {
     name,
     rig,
     bones: capturePose(instance),
+    ...(getRestCoordinates(instance) && {
+      coordinateSystem: getRestCoordinates(instance),
+    }),
     createdAt: Date.now(),
   }
   await library.putEntry(entry)

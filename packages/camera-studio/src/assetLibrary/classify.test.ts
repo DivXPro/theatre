@@ -52,3 +52,28 @@ describe('validatePoseJson', () => {
     expect(validatePoseJson('x')).toBeNull()
   })
 })
+
+test('pose JSON preserves coordinate metadata and rejects malformed metadata', () => {
+  const coordinateSystem = {
+    version: 1,
+    space: 'skeleton',
+    bones: {
+      Hips: {
+        parent: null,
+        rotation: [0, 0, 0, 1],
+        position: [0, 0, 0],
+        parentRotation: [0, 0, 0, 1],
+      },
+    },
+  }
+  expect(
+    validatePoseJson({
+      rig: 'rig',
+      bones: {Hips: {rotation: [0, 0, 0, 1]}},
+      coordinateSystem,
+    }),
+  ).toMatchObject({coordinateSystem})
+  expect(
+    validatePoseJson({rig: 'rig', bones: {}, coordinateSystem: {version: 2}}),
+  ).toBeNull()
+})
