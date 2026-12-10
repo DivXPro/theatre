@@ -1,5 +1,9 @@
 # Theatre.js changelog
 
+## 1.9.4
+
+- Camera Studio 姿势选择器按来源显示插件姿势分组。
+
 ## 1.9.3
 
 - Studio 时间轴展开和收起时都全宽贴底，并适配移动端安全区。
