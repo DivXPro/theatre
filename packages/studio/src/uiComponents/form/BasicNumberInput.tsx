@@ -2,9 +2,8 @@ import {clamp, isInteger, round} from 'lodash-es'
 import type {MutableRefObject} from 'react'
 import {useEffect} from 'react'
 import {useState} from 'react'
-import React, {useMemo, useRef} from 'react'
+import React, {useCallback, useMemo, useRef} from 'react'
 import styled from 'styled-components'
-import {mergeRefs} from 'react-merge-refs'
 import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
 import useOnClickOutside from '@dreamerbird/studio/uiComponents/useOnClickOutside'
 import useDrag from '@dreamerbird/studio/uiComponents/useDrag'
@@ -13,6 +12,7 @@ import {
   getProjectUserEditing,
   useProjectUserEditingCancel,
 } from '@dreamerbird/studio/projectUserEditing'
+import {numberDragScale, snapNumber} from './numberDrag'
 
 const Container = styled.div`
   height: 100%;
@@ -116,6 +116,7 @@ const BasicNumberInput: React.FC<{
   range?: [min: number, max: number]
   isValid?: (v: number) => boolean
   inputRef?: MutableRefObject<HTMLInputElement | null>
+  dragSnapSteps?: readonly [normal: number, precise: number]
   /**
    * Called when the user hits Enter. One of the *SetValue() callbacks will be called
    * before this, so use this for UI purposes such as closing a popover.
@@ -133,6 +134,14 @@ const BasicNumberInput: React.FC<{
   propsRef.current = propsA
 
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const {inputRef: forwardedRef} = propsA
+  const setInputRef = useCallback(
+    (node: HTMLInputElement | null) => {
+      inputRef.current = node
+      if (forwardedRef) forwardedRef.current = node
+    },
+    [forwardedRef],
+  )
 
   useOnClickOutside(
     inputRef.current,
@@ -276,6 +285,7 @@ const BasicNumberInput: React.FC<{
 
       let valueBeforeDragging = curValue
       let valueDuringDragging = curValue
+      let unsnappedValue = curValue
 
       return {
         onDrag(_dx: number, _dy: number, e: MouseEvent, mx: number) {
@@ -284,18 +294,27 @@ const BasicNumberInput: React.FC<{
           // and the user nudged the number beyond its range, they would have to un-nudge all
           // the way back until the number's value is within its range. But with `mx`,
           // as soon as they reverse their mouse drag, the number will jump back to its range.
-          const deltaX = e.altKey ? mx / 10 : mx
+          const {dragSnapSteps, nudge, range} = propsRef.current
+          const deltaX = mx * numberDragScale(e, dragSnapSteps !== undefined)
           const newValue =
-            valueDuringDragging +
-            propsA.nudge({
+            unsnappedValue +
+            nudge({
               deltaX,
               deltaFraction: deltaX / inputWidth,
               magnitude: 1,
             })
 
-          valueDuringDragging = propsA.range
-            ? clamp(newValue, propsA.range[0], propsA.range[1])
+          unsnappedValue = range
+            ? clamp(newValue, range[0], range[1])
             : newValue
+          const step =
+            e.ctrlKey || e.metaKey
+              ? dragSnapSteps?.[e.shiftKey ? 1 : 0]
+              : undefined
+          const snapped = snapNumber(unsnappedValue, step)
+          valueDuringDragging = range
+            ? clamp(snapped, range[0], range[1])
+            : snapped
 
           propsRef.current.temporarilySetValue(valueDuringDragging)
         },
@@ -345,9 +364,6 @@ const BasicNumberInput: React.FC<{
     value = 'NaN'
   }
 
-  const _refs = [inputRef]
-  if (propsA.inputRef) _refs.push(propsA.inputRef)
-
   const theInput = (
     <Input
       key="input"
@@ -358,7 +374,7 @@ const BasicNumberInput: React.FC<{
       onKeyDown={callbacks.onInputKeyDown}
       onClick={callbacks.onClick}
       onFocus={callbacks.onFocus}
-      ref={mergeRefs(_refs)}
+      ref={setInputRef}
       onMouseDown={(e: React.MouseEvent) => {
         e.stopPropagation()
       }}

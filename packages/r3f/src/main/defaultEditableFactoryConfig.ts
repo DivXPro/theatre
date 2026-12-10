@@ -38,12 +38,15 @@ const baseObjectConfig = {
   props: {
     position: createVectorPropConfig('position', createVector(), {
       label: propLabel('r3f.props.position'),
+      dragSnapStep: 0.1,
     }),
     rotation: createVectorPropConfig('rotation', createVector(), {
       label: propLabel('r3f.props.rotation'),
+      dragSnapStep: Math.PI / 180,
     }),
     scale: createVectorPropConfig('scale', createVector([1, 1, 1]), {
       label: propLabel('r3f.props.scale'),
+      dragSnapStep: 0.1,
     }),
   },
   useTransformControls: true,

@@ -381,6 +381,7 @@ export const number = (
     nudgeFn?: PropTypeConfig_Number['nudgeFn']
     range?: PropTypeConfig_Number['range']
     nudgeMultiplier?: number
+    dragSnapStep?: number
     label?: PropLabel
     hidden?: boolean
     editor?: string
@@ -442,6 +443,14 @@ export const number = (
             )} given.`,
           )
         }
+      }
+      if (
+        opts.dragSnapStep !== undefined &&
+        (!Number.isFinite(opts.dragSnapStep) || opts.dragSnapStep <= 0)
+      ) {
+        throw new Error(
+          'opts.dragSnapStep in t.number(defaultValue, opts) must be a positive finite number.',
+        )
       }
     }
   }

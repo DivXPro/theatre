@@ -893,6 +893,7 @@ export interface PropTypeConfig_Number
    * See {@link defaultNumberNudgeFn} to see how `nudgeMultiplier` is treated.
    */
   nudgeMultiplier: number | undefined
+  dragSnapStep?: number
 }
 
 export type NumberNudgeFn = (p: {

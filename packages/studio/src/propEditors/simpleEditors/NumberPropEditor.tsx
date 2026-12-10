@@ -12,6 +12,10 @@ function NumberPropEditor({
   readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_Number>) {
   const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
+  const {range, nudgeMultiplier, dragSnapStep} = propConfig
+  const defaultSnapStep = range && range[0] >= -1 && range[1] <= 1 ? 0.01 : 0.1
+  const snapStep =
+    dragSnapStep ?? (Math.abs(nudgeMultiplier ?? 0) || defaultSnapStep)
   const nudge = useCallback(
     (params: {deltaX: number; deltaFraction: number; magnitude: number}) => {
       return propConfig.nudgeFn({...params, config: propConfig})
@@ -25,8 +29,9 @@ function NumberPropEditor({
       temporarilySetValue={editingTools.temporarilySetValue}
       discardTemporaryValue={editingTools.discardTemporaryValue}
       permanentlySetValue={editingTools.permanentlySetValue}
-      range={propConfig.range}
+      range={range}
       nudge={nudge}
+      dragSnapSteps={[snapStep, snapStep / 10]}
       autoFocus={autoFocus}
       readOnly={readOnly}
       projectId={obj?.address.projectId}

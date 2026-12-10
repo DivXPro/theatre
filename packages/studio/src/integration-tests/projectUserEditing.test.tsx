@@ -572,10 +572,11 @@ function timelineLayout(sheet: Sheet) {
   }).pointer as unknown as Pointer<SequenceEditorPanelLayout>
 }
 
-function moveMouse(distance: number) {
+function moveMouse(distance: number, modifiers: MouseEventInit = {}) {
   const movement = new MouseEvent('mousemove', {
     bubbles: true,
     screenX: distance,
+    ...modifiers,
   })
   Object.defineProperties(movement, {
     movementX: {value: distance},
@@ -583,6 +584,45 @@ function moveMouse(distance: number) {
   })
   document.dispatchEvent(movement)
 }
+
+test.each<[string, MouseEventInit, number]>([
+  ['ordinary drag', {}, 0.26],
+  ['Shift precision', {shiftKey: true}, 0.026],
+  ['Ctrl snapping', {ctrlKey: true}, 0.3],
+  ['Cmd snapping', {metaKey: true}, 0.3],
+  ['Ctrl + Shift precision snapping', {ctrlKey: true, shiftKey: true}, 0.03],
+])('number fields support %s', async (_name, modifiers, expected) => {
+  const {default: ObjectDetails} = await import(
+    '@dreamerbird/studio/panels/DetailPanel/ObjectDetails'
+  )
+  const {setupTestSheet} = await import('./testUtils')
+  const {sheet} = await setupTestSheet({staticOverrides: {byObject: {}}})
+  const object = sheet.publicApi.object('Drag target', {
+    amount: types.number(0, {nudgeMultiplier: 0.01, dragSnapStep: 0.1}),
+  })
+  const {container, root} = createMountedRoot()
+  const focus = jest.spyOn(window, 'focus').mockImplementation(() => {})
+
+  try {
+    await act(async () =>
+      root.render(<ObjectDetails objects={[privateAPI(object)]} />),
+    )
+    const input = container.querySelector('input')!
+    const dragTarget = input.parentElement!
+    dragTarget.requestPointerLock = jest.fn()
+    await act(async () => {
+      input.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}))
+      moveMouse(26, modifiers)
+      document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}))
+    })
+
+    expect(val(object.props.amount)).toBeCloseTo(expected, 10)
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    focus.mockRestore()
+  }
+})
 
 test('object action buttons reject user writes as soon as the project locks', async () => {
   const {default: ObjectDetails} = await import(

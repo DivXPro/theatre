@@ -153,15 +153,27 @@ export function getPathMeta(sheet: ISheet, metaKey: string) {
         hidden: true,
       }),
       position: t.compound(
-        {x: t.number(0), y: t.number(0), z: t.number(0)},
+        {
+          x: t.number(0, {dragSnapStep: 0.1}),
+          y: t.number(0, {dragSnapStep: 0.1}),
+          z: t.number(0, {dragSnapStep: 0.1}),
+        },
         {label: () => translate('pg.props.position')},
       ),
       rotation: t.compound(
-        {x: t.number(0), y: t.number(0), z: t.number(0)},
+        {
+          x: t.number(0, {dragSnapStep: Math.PI / 180}),
+          y: t.number(0, {dragSnapStep: Math.PI / 180}),
+          z: t.number(0, {dragSnapStep: Math.PI / 180}),
+        },
         {label: () => translate('pg.props.rotationRadian')},
       ),
       scale: t.compound(
-        {x: t.number(1), y: t.number(1), z: t.number(1)},
+        {
+          x: t.number(1, {dragSnapStep: 0.1}),
+          y: t.number(1, {dragSnapStep: 0.1}),
+          z: t.number(1, {dragSnapStep: 0.1}),
+        },
         {label: () => translate('pg.props.scale')},
       ),
     }

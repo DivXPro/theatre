@@ -57,7 +57,8 @@ export const createVectorPropConfig = (
   {
     nudgeMultiplier = 0.01,
     label,
-  }: {nudgeMultiplier?: number; label?: PropLabel} = {},
+    ...numberOptions
+  }: {nudgeMultiplier?: number; dragSnapStep?: number; label?: PropLabel} = {},
 ): PropConfig<Vector3> => ({
   parse: (props) => {
     const propValue = props[key]
@@ -109,9 +110,9 @@ To fix this, make sure the prop is set to either a number, an array of numbers, 
     // 长式 compound:简写形式挂不了 label;函数 label 每次渲染现调,语言热改
     [key]: types.compound(
       {
-        x: types.number(defaultValue.x, {nudgeMultiplier}),
-        y: types.number(defaultValue.y, {nudgeMultiplier}),
-        z: types.number(defaultValue.z, {nudgeMultiplier}),
+        x: types.number(defaultValue.x, {nudgeMultiplier, ...numberOptions}),
+        y: types.number(defaultValue.y, {nudgeMultiplier, ...numberOptions}),
+        z: types.number(defaultValue.z, {nudgeMultiplier, ...numberOptions}),
       },
       {label},
     ),
