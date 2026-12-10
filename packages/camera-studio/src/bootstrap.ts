@@ -341,6 +341,7 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
   const {sources, idbName} = resolveSources(config)
   const catalog = new StaticCatalogSource({
     baseUrl: config.assets?.baseUrl,
+    includeBuiltinPoses: config.assets?.includeBuiltinPoses,
     // 运行时缩略图渲染器:动态 import 保持模块图轻(避免 library ⇄
     // poseThumbnail 环),jest 下只有真实渲染路径才求值——与 getLibrary
     // 缺省接线同款

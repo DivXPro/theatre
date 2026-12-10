@@ -22,9 +22,9 @@ import {
 } from '@dreamerbird/studio/camera-studio'
 import type {PropTypeConfig_AllSimples} from '@dreamerbird/core/camera-studio'
 import type {ISheetObject} from '@dreamerbird/core'
-import {getLibrary, useLibraryEntries} from './assetLibrary/library'
+import {getLibrary} from './assetLibrary/library'
+import {useResolvedPoseEntries} from './poseMode/useResolvedPoseEntries'
 import {useModelThumbUrl} from './assetLibrary/useModelThumbUrl'
-import type {PoseEntry} from './assetLibrary/types'
 import {getPlacementEntryForObject} from './PlacementManager'
 import {buildGestureOptions, gestureDisplayText} from './gestureProps'
 import type {GestureSide} from './gestureProps'
@@ -47,7 +47,7 @@ export function GesturePropEditor({
   side,
 }: EditorProps & {side: GestureSide}): React.ReactElement {
   const {t} = useI18n()
-  const poseEntries = useLibraryEntries('pose') as PoseEntry[]
+  const poseEntries = useResolvedPoseEntries((value as string) ?? '')
   // 内置手势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
   const editing = useProjectUserEditing(obj?.address?.projectId)
   const readOnly = useProjectReadOnly(editing)

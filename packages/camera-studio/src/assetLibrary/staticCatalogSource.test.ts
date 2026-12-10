@@ -32,6 +32,23 @@ import type {AnimationEntry, ModelEntry, PoseEntry} from './types'
 const BASE = 'https://cdn.example.com/a/'
 
 describe('StaticCatalogSource', () => {
+  test('host can disable built-in poses entirely', async () => {
+    const source = new StaticCatalogSource({includeBuiltinPoses: false})
+    expect(await source.listEntries('pose')).toEqual([])
+    const all = await source.listEntries()
+    expect(all.some((entry) => entry.kind === 'pose')).toBe(false)
+    expect(all.some((entry) => entry.kind === 'model')).toBe(true)
+    const legacy = await source.getEntry('seed-pose-stand-relaxed')
+    expect(legacy).toBeUndefined()
+    expect(
+      await source.getEntry('seed-pose-qbx-hands-01-base-base-l'),
+    ).toBeUndefined()
+    expect(await source.getEntry('seed-pose-not-found')).toBeUndefined()
+    const library = new Library({sources: [source]})
+    expect(await library.listEntries('pose')).toEqual([])
+    expect(await library.getEntry('seed-pose-stand-relaxed')).toEqual(legacy)
+  })
+
   test('目录源:条目齐全,id 前缀与 blobId 路由正确', async () => {
     const src = new StaticCatalogSource({baseUrl: BASE})
     const models = (await src.listEntries('model')) as ModelEntry[]

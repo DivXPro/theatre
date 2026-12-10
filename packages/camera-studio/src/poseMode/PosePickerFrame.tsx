@@ -19,6 +19,7 @@ import React, {useState} from 'react'
 import {Check, MagnifyingGlass, Person, X} from '@phosphor-icons/react'
 import {useI18n} from '@dreamerbird/studio/i18n'
 import {getUiConfig} from '../uiConfig'
+import type {PosePack} from '../assetLibrary/types'
 
 /**
  * 框体的宽松 props:姿势(PosePickerProps)与手势(GestureOption 组装)
@@ -40,6 +41,7 @@ export type PickerFrameOption = {
   hint?: string
   thumbUrl?: string
   category?: PoseCategory
+  pack?: PosePack
 }
 
 export type PickerFrameProps = {
@@ -61,9 +63,11 @@ export function PosePickerFrame({
   const {t} = useI18n()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<PoseCategory | ''>('')
-  const categories = poseCategories.filter((value) =>
-    options.some((option) => option.category === value),
-  )
+  const categories = options.some((option) => option.pack)
+    ? []
+    : poseCategories.filter((value) =>
+        options.some((option) => option.category === value),
+      )
   const activeCategory =
     category && categories.includes(category) ? category : ''
   const search = query.trim().toLowerCase()
@@ -72,6 +76,22 @@ export function PosePickerFrame({
       (!activeCategory || option.category === activeCategory) &&
       option.label.toLowerCase().includes(search),
   )
+  const groups = new Map<
+    string,
+    {pack?: PosePack; options: PickerFrameOption[]}
+  >()
+  for (const option of visibleOptions) {
+    const pack = option.pack
+    const key = pack
+      ? JSON.stringify([pack.id, pack.version, pack.category.id])
+      : ''
+    let group = groups.get(key)
+    if (!group) {
+      group = {pack, options: []}
+      groups.set(key, group)
+    }
+    group.options.push(option)
+  }
   const currentLabel = options.find((option) => option.key === current)?.label
   const searchLabel = t('pg.picker.searchPoses')
   return (
@@ -139,42 +159,54 @@ export function PosePickerFrame({
         </div>
       )}
       <div className="cs-asset-grid cs-pose-options">
-        {visibleOptions.map((opt) => {
-          const isCurrent = opt.key === current
-          return (
-            <button
-              type="button"
-              key={opt.key}
-              className="cs-pose-option"
-              data-pose-option={opt.key}
-              data-current={isCurrent ? '' : undefined}
-              data-disabled={opt.disabled ? '' : undefined}
-              aria-pressed={isCurrent}
-              disabled={opt.disabled}
-              title={opt.hint?.trim() || opt.label}
-              onClick={() => onPick(opt.key)}
-            >
-              <span className="cs-picker-preview">
-                {opt.thumbUrl ? (
-                  <img src={opt.thumbUrl} alt="" draggable={false} />
-                ) : (
-                  <Person size={38} weight="light" aria-hidden="true" />
-                )}
-              </span>
-              {isCurrent && (
-                <span className="cs-picker-current" aria-hidden="true">
-                  <Check size={12} weight="bold" />
-                </span>
-              )}
-              <span className="cs-picker-card-label">
-                {opt.label}
-                {opt.hint && (
-                  <span className="cs-pose-option-hint">{opt.hint.trim()}</span>
-                )}
-              </span>
-            </button>
-          )
-        })}
+        {[...groups.entries()].map(([key, group]) => (
+          <React.Fragment key={key}>
+            {group.pack && (
+              <div style={{gridColumn: '1 / -1', padding: '8px 4px 2px'}}>
+                <strong>{group.pack.name}</strong>
+                <div>{group.pack.category.name}</div>
+              </div>
+            )}
+            {group.options.map((opt) => {
+              const isCurrent = opt.key === current
+              return (
+                <button
+                  type="button"
+                  key={opt.key}
+                  className="cs-pose-option"
+                  data-pose-option={opt.key}
+                  data-current={isCurrent ? '' : undefined}
+                  data-disabled={opt.disabled ? '' : undefined}
+                  aria-pressed={isCurrent}
+                  disabled={opt.disabled}
+                  title={opt.hint?.trim() || opt.label}
+                  onClick={() => onPick(opt.key)}
+                >
+                  <span className="cs-picker-preview">
+                    {opt.thumbUrl ? (
+                      <img src={opt.thumbUrl} alt="" draggable={false} />
+                    ) : (
+                      <Person size={38} weight="light" aria-hidden="true" />
+                    )}
+                  </span>
+                  {isCurrent && (
+                    <span className="cs-picker-current" aria-hidden="true">
+                      <Check size={12} weight="bold" />
+                    </span>
+                  )}
+                  <span className="cs-picker-card-label">
+                    {opt.label}
+                    {opt.hint && (
+                      <span className="cs-pose-option-hint">
+                        {opt.hint.trim()}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              )
+            })}
+          </React.Fragment>
+        ))}
         {visibleOptions.length === 0 && (
           <p className="cs-picker-empty" role="status">
             {t('pg.picker.noResults')}

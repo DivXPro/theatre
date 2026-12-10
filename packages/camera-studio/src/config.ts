@@ -84,6 +84,8 @@ export interface CameraStudioConfig {
   assets?: {
     /** 内置目录文件根，缺省为包内 assets。 */
     baseUrl?: string
+    /** 在素材列表中显示内置姿势，默认显示。 */
+    includeBuiltinPoses?: boolean
     /** 场景文件的 URL 和上传接口。传入 IProject 时由创建方配置。 */
     projectStorage?: NonNullable<IProjectConfig['assets']>['storage']
   }

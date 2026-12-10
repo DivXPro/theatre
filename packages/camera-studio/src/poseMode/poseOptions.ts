@@ -6,7 +6,7 @@
  * 会如实报 'custom'(列表里无对应高亮项)。当前值引用已删除的
  * 库条目时追加置灰缺失项如实显示。
  */
-import type {PoseEntry} from '../assetLibrary/types'
+import type {PoseEntry, PosePack} from '../assetLibrary/types'
 import type {PoseCategory} from './PosePickerFrame'
 import {parsePoseValue} from './poseValue'
 
@@ -20,6 +20,7 @@ export type PoseOption = {
   disabled?: boolean
   hint?: string
   category?: PoseCategory
+  pack?: PosePack
   /** 缩略图 URL(条目带 thumbnailId 且解析完成时由调用方注入) */
   thumbUrl?: string
 }
@@ -45,7 +46,7 @@ function poseCategory(id: string): PoseCategory | undefined {
 export function buildPoseOptions(args: {
   /** 当前 pose 属性值(JSON 字符串,''=绑定/T 姿势) */
   poseJson: string
-  libEntries: Pick<PoseEntry, 'id' | 'name' | 'rig' | 'thumbnailId'>[]
+  libEntries: Pick<PoseEntry, 'id' | 'name' | 'rig' | 'thumbnailId' | 'pack'>[]
   /** 当前选中模型的骨架族;缺省=不过滤 */
   selectedRig?: string
   /** 缩略图 URL 解析(懒加载 hook 的 getThumbUrl);缺省=无图 */
@@ -89,6 +90,7 @@ export function buildPoseOptions(args: {
       key: `lib:${entry.id}`,
       label: nameOf?.(entry) ?? entry.name,
       category: poseCategory(entry.id),
+      ...(entry.pack ? {pack: entry.pack} : {}),
       disabled: rigMismatch || undefined,
       hint: rigMismatch ? t('pg.lib.rigMismatch') : undefined,
       ...(thumbUrl ? {thumbUrl} : {}),

@@ -40,6 +40,8 @@ function modelEntryId(model: SeedModelAsset): string {
 export type StaticCatalogSourceOpts = {
   /** 资产文件根(以 / 结尾);缺省惰性取包内 assets/ */
   baseUrl?: string
+  /** 是否提供内置姿势。关闭后姿势只能从其他数据源读取。 */
+  includeBuiltinPoses?: boolean
   /** 缺省 = 入库的 seedAssetsManifest(测试可注入缩窄版) */
   manifest?: SeedAssetsManifest
   /**
@@ -71,6 +73,7 @@ export class StaticCatalogSource implements LibrarySource {
   private readonly renderPoseThumb?: CatalogThumbRenderer<PoseEntry>
   private readonly renderModelThumb?: CatalogThumbRenderer<ModelEntry>
   private readonly optsBaseUrl?: string
+  private readonly includeBuiltinPoses: boolean
   private resolvedBaseUrl?: string
   private entriesById?: Map<string, LibraryEntry>
   private readonly animationAliases = new Map<string, string>()
@@ -82,6 +85,7 @@ export class StaticCatalogSource implements LibrarySource {
     this.renderPoseThumb = opts.renderPoseThumb
     this.renderModelThumb = opts.renderModelThumb
     this.optsBaseUrl = opts.baseUrl
+    this.includeBuiltinPoses = opts.includeBuiltinPoses ?? true
   }
 
   private baseUrl(): string {
@@ -137,7 +141,9 @@ export class StaticCatalogSource implements LibrarySource {
       if (packs.size) entry.packs = [...packs]
       byId.set(entry.id, entry)
     }
-    for (const p of buildBuiltinPoseEntries(builtinPoseRig(this.manifest))) {
+    for (const p of this.includeBuiltinPoses
+      ? buildBuiltinPoseEntries(builtinPoseRig(this.manifest))
+      : []) {
       const key = p.id.slice('seed-pose-'.length)
       const thumbFile = thumbFileByKey.get(key)
       byId.set(p.id, {

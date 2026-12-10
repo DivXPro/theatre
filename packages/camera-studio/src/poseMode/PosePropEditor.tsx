@@ -41,9 +41,9 @@ import {
   useProjectUserEditing,
   useUserEditDialog,
 } from '../projectUserEditing'
-import {getLibrary, useLibraryEntries} from '../assetLibrary/library'
+import {getLibrary} from '../assetLibrary/library'
+import {useResolvedPoseEntries} from './useResolvedPoseEntries'
 import {useModelThumbUrl} from '../assetLibrary/useModelThumbUrl'
-import type {PoseEntry} from '../assetLibrary/types'
 import {
   getPlacementEntryForObject,
   getPlacementInstanceForObject,
@@ -86,7 +86,7 @@ const PosePropEditor: React.FC<EditorProps & {isDefaultPose?: boolean}> = ({
   isDefaultPose,
 }) => {
   const {t} = useI18n()
-  const poseEntries = useLibraryEntries('pose') as PoseEntry[]
+  const poseEntries = useResolvedPoseEntries((value as string) ?? '')
   // 内置姿势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
   const userEditing = useProjectUserEditing(obj?.address?.projectId)
   const readOnly = useProjectReadOnly(userEditing)

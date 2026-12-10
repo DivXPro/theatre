@@ -60,6 +60,8 @@ test('filterGestureBonesBySide:只留本侧手指骨', () => {
 test('gestureEntryNameSide:名字后缀判侧,无后缀 = 双手', () => {
   expect(gestureEntryNameSide('其他 · Fist · 左手')).toBe('left')
   expect(gestureEntryNameSide('手势 · Thumbs Up · 右手')).toBe('right')
+  expect(gestureEntryNameSide('Fist · Left Hand')).toBe('left')
+  expect(gestureEntryNameSide('Fist · Right Hand')).toBe('right')
   expect(gestureEntryNameSide('手势 · Peace Flipped')).toBe(null)
 })
 

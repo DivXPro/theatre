@@ -17,7 +17,7 @@
  * 姿势选择框与手势选择框的分家也走 isHandPoseEntry:手势条目只进手势
  * 框,姿势框回归纯身体姿势(2026-10-05 与用户对齐)。
  */
-import type {PoseEntry} from './assetLibrary/types'
+import type {PoseEntry, PosePack} from './assetLibrary/types'
 import type {PoseBones} from './poseMode/poseOverride'
 import {defaultT as translate} from './i18n'
 import {poseInterpolate} from './poseMode/poseInterpolate'
@@ -56,8 +56,8 @@ export function filterGestureBonesBySide(
 
 /** 条目名字侧:「· 左手/· 右手」后缀;无后缀 = 双手手势 */
 export function gestureEntryNameSide(name: string): GestureSide | null {
-  if (name.endsWith('· 左手')) return 'left'
-  if (name.endsWith('· 右手')) return 'right'
+  if (name.endsWith('· 左手') || name.endsWith('· Left Hand')) return 'left'
+  if (name.endsWith('· 右手') || name.endsWith('· Right Hand')) return 'right'
   return null
 }
 
@@ -102,6 +102,7 @@ export function gesturePropConfigShape(side: GestureSide): {
 export type GestureOptionKey = 'none' | `lib:${string}`
 
 export type GestureOption = {
+  pack?: PosePack
   key: GestureOptionKey
   label: string
   disabled?: boolean
@@ -118,7 +119,10 @@ export type GestureOption = {
  */
 export function buildGestureOptions(args: {
   gestureJson: string
-  libEntries: Pick<PoseEntry, 'id' | 'name' | 'rig' | 'bones' | 'thumbnailId'>[]
+  libEntries: Pick<
+    PoseEntry,
+    'id' | 'name' | 'rig' | 'bones' | 'thumbnailId' | 'pack'
+  >[]
   side: GestureSide
   /** 当前选中模型的骨架族;缺省=不过滤 */
   selectedRig?: string
@@ -166,6 +170,7 @@ export function buildGestureOptions(args: {
     options.push({
       key: `lib:${entry.id}`,
       label: nameOf?.(entry) ?? entry.name,
+      ...(entry.pack ? {pack: entry.pack} : {}),
       disabled: rigMismatch || undefined,
       hint: rigMismatch ? t('pg.lib.rigMismatch') : undefined,
       ...(thumbUrl ? {thumbUrl} : {}),
