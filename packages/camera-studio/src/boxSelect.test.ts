@@ -97,7 +97,7 @@ test('picks a visible mesh by its pixels even when its origin is outside the box
   }
 })
 
-function bindTestViewport() {
+function bindTestViewport(canStart = () => true) {
   const container = document.createElement('div')
   const canvas = container.appendChild(document.createElement('canvas'))
   document.body.appendChild(container)
@@ -111,7 +111,7 @@ function bindTestViewport() {
   } as DOMRect)
   const select = jest.fn<void, [BoxSelectRect, BoxSelectMode]>()
   const onRectChange = jest.fn()
-  const off = bindBoxSelect(canvas, select, onRectChange)
+  const off = bindBoxSelect(canvas, select, onRectChange, canStart)
   return {
     canvas,
     select,
@@ -122,6 +122,71 @@ function bindTestViewport() {
     },
   }
 }
+
+test.each([
+  [false, 'replace'],
+  [true, 'add'],
+] as const)('dragging empty space selects with Shift %s', (shift, mode) => {
+  const {canvas, select, onRectChange, dispose} = bindTestViewport()
+  try {
+    expect(pointer('pointerdown', canvas, 20, 30, 0, shift)).toBe(true)
+    expect(pointer('pointermove', canvas, 70, 80, 0, shift)).toBe(false)
+    expect(onRectChange).toHaveBeenLastCalledWith({
+      left: 10,
+      top: 10,
+      width: 50,
+      height: 50,
+    })
+    expect(pointer('pointerup', canvas, 70, 80, 0, shift)).toBe(false)
+    expect(select).toHaveBeenCalledWith(
+      {left: 10, top: 10, width: 50, height: 50},
+      mode,
+    )
+    expect(pointer('click', canvas, 70, 80)).toBe(false)
+  } finally {
+    dispose()
+  }
+})
+
+test('Escape cancels a direct drag without changing selection', () => {
+  const {canvas, select, onRectChange, dispose} = bindTestViewport()
+  try {
+    pointer('pointerdown', canvas, 20, 30)
+    pointer('pointermove', canvas, 70, 80)
+    key('Escape')
+    pointer('pointerup', canvas, 70, 80)
+    expect(pointer('click', canvas, 70, 80)).toBe(false)
+    expect(onRectChange).toHaveBeenLastCalledWith(null)
+    expect(select).not.toHaveBeenCalled()
+  } finally {
+    dispose()
+  }
+})
+
+test('ordinary clicks and drags starting on an object pass through', () => {
+  const {canvas, select, dispose} = bindTestViewport(() => false)
+  try {
+    expect(pointer('pointerdown', canvas, 20, 30)).toBe(true)
+    expect(pointer('pointermove', canvas, 70, 80)).toBe(true)
+    expect(pointer('pointerup', canvas, 70, 80)).toBe(true)
+    expect(pointer('click', canvas, 70, 80)).toBe(true)
+    expect(select).not.toHaveBeenCalled()
+  } finally {
+    dispose()
+  }
+})
+
+test('a click on empty space passes through', () => {
+  const {canvas, select, dispose} = bindTestViewport()
+  try {
+    expect(pointer('pointerdown', canvas, 20, 30)).toBe(true)
+    expect(pointer('pointerup', canvas, 20, 30)).toBe(true)
+    expect(pointer('click', canvas, 20, 30)).toBe(true)
+    expect(select).not.toHaveBeenCalled()
+  } finally {
+    dispose()
+  }
+})
 
 function pointer(
   type: string,

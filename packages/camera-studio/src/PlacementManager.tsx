@@ -85,7 +85,6 @@ import {
   supportsHumanoidPoseProps,
 } from './placementPoseProps'
 import {PoseModeRig} from './poseMode/PoseModeRig'
-import {PoseModeBar} from './poseMode/PoseModeBar'
 import {
   enterPoseSession,
   getPoseSession,
@@ -2194,20 +2193,13 @@ function PlacedModelCore({
         <group scale={modelScale}>{modelContent}</group>
       )}
       {sheetObject && poseModeActive && (
-        <>
-          <PoseModeRig
-            instance={instance}
-            sheetObject={sheetObject}
-            placementKey={entry.key}
-            sheet={sheet}
-            preparePose={preparePose}
-          />
-          {/* 浮动小条跟模型走(挂头骨锚点):移动/旋转互斥切换,与 W/E 键同一状态源 */}
-          <PoseModeBar
-            instance={instance}
-            projectId={sheet.address?.projectId}
-          />
-        </>
+        <PoseModeRig
+          instance={instance}
+          sheetObject={sheetObject}
+          placementKey={entry.key}
+          sheet={sheet}
+          preparePose={preparePose}
+        />
       )}
       {characterNameStyle && characterNameAnchor && (
         <CharacterNameLabel

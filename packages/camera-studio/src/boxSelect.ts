@@ -7,7 +7,7 @@ export type BoxSelectRect = {
   height: number
 }
 
-export type BoxSelectMode = 'add' | 'subtract'
+export type BoxSelectMode = 'add' | 'subtract' | 'replace'
 
 const MIN_DRAG_PX = 3
 
@@ -16,6 +16,8 @@ type ActiveDrag = {
   button: number
   startX: number
   startY: number
+  direct?: boolean
+  shiftKey?: boolean
 }
 
 function localPoint(canvas: HTMLCanvasElement, event: PointerEvent) {
@@ -47,11 +49,13 @@ export function bindBoxSelect(
   canvas: HTMLCanvasElement,
   select: (rect: BoxSelectRect, mode: BoxSelectMode) => void,
   onRectChange: (rect: BoxSelectRect | null) => void,
+  canStartDirect: (event: PointerEvent) => boolean = () => true,
 ): () => void {
   const view = canvas.ownerDocument.defaultView!
   let pointerOverCanvas = canvas.matches(':hover')
   let armed = false
   let active: ActiveDrag | null = null
+  let pending: {drag: ActiveDrag; event: PointerEvent} | null = null
   let suppressClickButton: number | null = null
   let suppressContextMenu = false
   let previousCursor = ''
@@ -61,6 +65,7 @@ export function bindBoxSelect(
     event.stopImmediatePropagation()
   }
   const finish = () => {
+    pending = null
     if (!armed && !active) return
     armed = false
     active = null
@@ -74,6 +79,10 @@ export function bindBoxSelect(
     if (event.target === canvas) pointerOverCanvas = false
   }
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.code === 'Escape' && pending) {
+      pending = null
+      return
+    }
     if (event.code === 'Escape' && (armed || active)) {
       consume(event)
       finish()
@@ -102,6 +111,7 @@ export function bindBoxSelect(
   const onPointerDown = (event: PointerEvent) => {
     if (!active) suppressClickButton = null
     suppressContextMenu = false
+    if (event.button !== 0) pending = null
     if (event.button === 2 && (armed || active)) {
       consume(event)
       suppressContextMenu = true
@@ -112,7 +122,29 @@ export function bindBoxSelect(
       consume(event)
       return
     }
-    if (!armed) return
+    if (!armed) {
+      if (
+        event.target === canvas &&
+        event.button === 0 &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey
+      ) {
+        const {x, y} = localPoint(canvas, event)
+        pending = {
+          event,
+          drag: {
+            pointerId: event.pointerId,
+            button: event.button,
+            startX: x,
+            startY: y,
+            direct: true,
+            shiftKey: event.shiftKey,
+          },
+        }
+      }
+      return
+    }
     if (event.target !== canvas) {
       finish()
       return
@@ -130,19 +162,40 @@ export function bindBoxSelect(
     suppressClickButton = event.button
   }
   const onPointerMove = (event: PointerEvent) => {
+    if (pending?.drag.pointerId === event.pointerId) {
+      const box = dragRect(pending.drag, canvas, event)
+      if (!box) return
+      if (!canStartDirect(pending.event)) {
+        pending = null
+        return
+      }
+      previousCursor = canvas.style.cursor
+      active = pending.drag
+      pending = null
+      suppressClickButton = active.button
+      canvas.style.cursor = 'crosshair'
+    }
     if (active?.pointerId !== event.pointerId || !active) return
     consume(event)
     onRectChange(dragRect(active, canvas, event))
   }
   const onPointerUp = (event: PointerEvent) => {
+    if (pending?.drag.pointerId === event.pointerId) pending = null
     if (!active || active.pointerId !== event.pointerId) return
     consume(event)
     const box = dragRect(active, canvas, event)
-    const mode = active.button === 1 || event.shiftKey ? 'subtract' : 'add'
+    const mode = active.direct
+      ? active.shiftKey
+        ? 'add'
+        : 'replace'
+      : active.button === 1 || event.shiftKey
+        ? 'subtract'
+        : 'add'
     finish()
     if (box) select(box, mode)
   }
   const onPointerCancel = (event: PointerEvent) => {
+    if (pending?.drag.pointerId === event.pointerId) pending = null
     if (active?.pointerId === event.pointerId) finish()
   }
   const onClick = (event: MouseEvent) => {

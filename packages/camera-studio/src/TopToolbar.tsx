@@ -11,7 +11,7 @@
  *
  * 图标使用 Phosphor，样式见 styles/chrome.css。
  */
-import React, {useCallback, useRef} from 'react'
+import React, {useCallback, useEffect, useRef, useState} from 'react'
 import {
   ArrowClockwise,
   ArrowsOut,
@@ -34,6 +34,13 @@ import {buildExportMenuItems} from './menuModel'
 import type {ExportSink} from './videoExport/sinks'
 import type {GizmoMode} from './PlacementManager'
 import type {ViewportRenderMode} from './mangaViewport'
+import {
+  getPoseManipulatorMode,
+  onPoseManipulatorModeChange,
+  setPoseManipulatorMode,
+  usePoseSelectionModes,
+  usePoseSessionKey,
+} from './poseMode/poseSession'
 
 function ToolbarBtn({
   tip,
@@ -162,6 +169,13 @@ export function TopToolbar({
   const [exportMenuNode, openExportMenu] = useMenu({items: exportMenuItems})
   const mangaEnabled = renderMode !== 'original'
   const characterNamesLabel = t('pg.toolbar.characterNames')
+  const poseSessionKey = usePoseSessionKey()
+  const poseModes = usePoseSelectionModes()
+  const [poseMode, setPoseMode] = useState(getPoseManipulatorMode)
+  useEffect(() => {
+    setPoseMode(getPoseManipulatorMode())
+    return onPoseManipulatorModeChange(setPoseMode)
+  }, [])
 
   return (
     <div className="cs-toolbar-position">
@@ -179,12 +193,42 @@ export function TopToolbar({
             {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
               <ToolbarBtn
                 key={mode}
-                className={gizmoMode === mode ? 'selected' : undefined}
-                aria-pressed={gizmoMode === mode}
-                disabled={readOnly}
-                onClick={() => onSelectGizmoMode(mode)}
+                className={
+                  (
+                    poseSessionKey
+                      ? mode === (poseMode === 'move' ? 'translate' : 'rotate')
+                      : gizmoMode === mode
+                  )
+                    ? 'selected'
+                    : undefined
+                }
+                aria-pressed={
+                  poseSessionKey
+                    ? mode === (poseMode === 'move' ? 'translate' : 'rotate')
+                    : gizmoMode === mode
+                }
+                disabled={
+                  readOnly ||
+                  (!!poseSessionKey &&
+                    (mode === 'translate'
+                      ? !poseModes.move
+                      : mode === 'rotate'
+                        ? !poseModes.rotate
+                        : true))
+                }
+                onClick={() => {
+                  if (!poseSessionKey) onSelectGizmoMode(mode)
+                  else if (mode === 'translate') setPoseManipulatorMode('move')
+                  else if (mode === 'rotate') setPoseManipulatorMode('rotate')
+                }}
                 tip={t(tipKey)}
-                hint={t(hintKey)}
+                hint={t(
+                  poseSessionKey && mode === 'translate'
+                    ? 'pg.posebar.move.hint'
+                    : poseSessionKey && mode === 'rotate'
+                      ? 'pg.posebar.rotate.hint'
+                      : hintKey,
+                )}
               >
                 <Icon size={18} />
               </ToolbarBtn>

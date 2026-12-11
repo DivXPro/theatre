@@ -166,8 +166,8 @@ export function PoseModeRig({
       return
     }
 
-    // threeIK 0.0.1 无内置热键:自监听 W/E 经 poseSession 共享状态切操纵器
-    // 模式(浮动小条按钮同一入口,UI 高亮因此永远同步;直接调 ctl 会让小条瞎)。
+    // threeIK 0.0.1 无内置热键:自监听 W/E 经 poseSession 共享状态切操纵器,
+    // 与顶部工具栏使用同一入口。
     // Esc 未被监听,天然留给 App 退出会话。
     const onKey = (ev: KeyboardEvent) => {
       if (ev.repeat || userEditing.readOnly) return
@@ -179,7 +179,7 @@ export function PoseModeRig({
           target.isContentEditable)
       )
         return
-      // 单模式点门禁:与浮条按钮禁用同一数据源,快捷键也不许切到不可用模式
+      // 单模式点门禁:与顶部按钮禁用同一数据源
       const support = getPoseSelectionModes()
       if (ev.code === 'KeyW') {
         if (!support.move) return
@@ -192,7 +192,7 @@ export function PoseModeRig({
     }
     window.addEventListener('keydown', onKey)
 
-    // 共享状态 → threeIK:小条按钮切换时转发;进会话用记住的偏好初始化
+    // 共享状态 → threeIK:顶部按钮切换时转发;进会话用记住的偏好初始化
     const offMode = onPoseManipulatorModeChange((m) => {
       ctlRef.current?.setManipulatorMode(m)
       invalidate()
@@ -355,7 +355,7 @@ export function PoseModeRig({
     if (val(sheet.sequence.pointer.playing)) return // 播放时 mixer 写骨骼,不抢
     ctl.update(delta)
     // 选中态轮询:threeIK 无选中事件,getSelected() 是便宜字段读。
-    // 变化时刷新支持集(浮条禁用)并自动切到可用模式(单模式点)
+    // 变化时刷新支持集(顶栏禁用)并自动切到可用模式(单模式点)
     const sel = ctl.getSelected()
     if (sel !== lastSelectedRef.current) {
       lastSelectedRef.current = sel

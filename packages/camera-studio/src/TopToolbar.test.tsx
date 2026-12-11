@@ -15,6 +15,13 @@ import type {GizmoMode} from './PlacementManager'
 import type {ViewportRenderMode} from './mangaViewport'
 // 模块加载即把 pg.* 词条注入 i18n 单例;tips 断言依赖英文词典
 import './i18n'
+import {
+  clearPoseSession,
+  enterPoseSession,
+  getPoseManipulatorMode,
+  setPoseManipulatorMode,
+  setPoseSelectionModes,
+} from './poseMode/poseSession'
 
 // studio 的 ToolbarIconButton 依赖 react-merge-refs,jest 把它映射成了
 // identity-obj-proxy(纯 ESM,transform 覆盖不到),这里补一个真实现。
@@ -117,6 +124,40 @@ describe('TopToolbar 分组', () => {
     )
     unmount()
   })
+})
+
+it('uses the global transform buttons for pose manipulation and restores object mode', () => {
+  const onSelectGizmoMode = jest.fn()
+  const {el, unmount} = renderToolbar({gizmoMode: 'scale', onSelectGizmoMode})
+  try {
+    act(() => {
+      setPoseSelectionModes({move: true, rotate: true})
+      setPoseManipulatorMode('move')
+      enterPoseSession('character')
+    })
+    expect(modeButton(el, 'Move').getAttribute('aria-pressed')).toBe('true')
+    expect(modeButton(el, 'Scale').disabled).toBe(true)
+    expect(modeButton(el, 'Select').disabled).toBe(true)
+    act(() => modeButton(el, 'Rotate').click())
+    expect(getPoseManipulatorMode()).toBe('rotate')
+    expect(modeButton(el, 'Rotate').getAttribute('aria-pressed')).toBe('true')
+    expect(onSelectGizmoMode).not.toHaveBeenCalled()
+    act(() => setPoseManipulatorMode('move'))
+    expect(modeButton(el, 'Move').getAttribute('aria-pressed')).toBe('true')
+    act(() => setPoseManipulatorMode('rotate'))
+    act(() => setPoseSelectionModes({move: false, rotate: true}))
+    expect(modeButton(el, 'Move').disabled).toBe(true)
+    act(() => clearPoseSession())
+    expect(modeButton(el, 'Scale').getAttribute('aria-pressed')).toBe('true')
+    expect(modeButton(el, 'Scale').disabled).toBe(false)
+  } finally {
+    act(() => {
+      clearPoseSession()
+      setPoseManipulatorMode('move')
+      setPoseSelectionModes({move: true, rotate: true})
+    })
+    unmount()
+  }
 })
 
 it('toggles character names independently of manga mode', () => {

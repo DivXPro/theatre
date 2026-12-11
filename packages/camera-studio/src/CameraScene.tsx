@@ -578,6 +578,8 @@ function BoxSelectController({
   const camera = useThree((s) => s.camera)
   useEffect(() => {
     if (!enabled) return
+    const raycaster = new Raycaster()
+    const pointer = new Vector2()
     return bindBoxSelect(
       gl.domElement,
       (rect, mode) => {
@@ -591,6 +593,34 @@ function BoxSelectController({
         onSelect(hits, mode)
       },
       onRectChange,
+      (event) => {
+        if (isSelectSuppressed()) return false
+        const bounds = gl.domElement.getBoundingClientRect()
+        if (!bounds.width || !bounds.height) return false
+        pointer.set(
+          ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+          -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+        )
+        raycaster.setFromCamera(pointer, camera)
+        const targets = new Set(getGizmoTargets().map(([, target]) => target))
+        for (const hit of raycaster.intersectObjects(scene.children, true)) {
+          let object: Object3D | null = hit.object
+          let interactive = false
+          let visible = true
+          while (object) {
+            if (!object.visible) visible = false
+            if (
+              targets.has(object) ||
+              Object.keys((object as any).__r3f?.handlers ?? {}).length > 0
+            ) {
+              interactive = true
+            }
+            object = object.parent
+          }
+          if (visible && interactive) return false
+        }
+        return true
+      },
     )
   }, [enabled, gl, scene, camera, onSelect, onRectChange])
   return null
@@ -917,16 +947,23 @@ export function CameraScene({
   )
   const applyBoxSelection = useCallback(
     (hits: ISheetObject<any>[], mode: BoxSelectMode) => {
-      if (hits.length === 0) return
+      if (hits.length === 0 && mode !== 'replace') return
       const studio = getStudioSync()
       if (!studio) return
       const current = studio.selection
       const hitSet = new Set<ISheetObject<any> | ISheet>(hits)
       const next =
-        mode === 'subtract'
-          ? current.filter((item) => !hitSet.has(item))
-          : [...new Set([...current, ...hits])]
-      if (next.length !== current.length) studio.setSelection(next)
+        mode === 'replace'
+          ? hits
+          : mode === 'subtract'
+            ? current.filter((item) => !hitSet.has(item))
+            : [...new Set([...current, ...hits])]
+      if (
+        next.length !== current.length ||
+        next.some((item, index) => item !== current[index])
+      ) {
+        studio.setSelection(next)
+      }
     },
     [],
   )
