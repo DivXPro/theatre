@@ -32,3 +32,10 @@ graft/
 
 # Playwright MCP scratch output (screenshots, snapshots, logs)
 .playwright-mcp/
+/.playwright-cli/
+
+# Local scratch files and pnpm cache
+/.claude/tmp/
+/.tmp/
+/.pnpm-store/
+/.verify-after-reload.png
