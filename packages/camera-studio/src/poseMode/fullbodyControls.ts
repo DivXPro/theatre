@@ -12,13 +12,13 @@ import {
   Vector3,
 } from 'three'
 import type {Camera} from 'three'
-import type {PoseManipulatorMode} from './poseSession'
-import {solveIK} from './fullbodySolver'
+import type {PoseEditMode, PoseManipulatorMode} from './poseSession'
+import {solveIK, solveLocalPoint} from './fullbodySolver'
 import type {IKConstraint} from './fullbodySolver'
 import type {FullbodyPointSpec, resolveFullbodyRig} from './fullbodyPoints'
 
 const MARKER_RADII = {primary: 0.029, joint: 0.017, detail: 0.011}
-const MARKER_COLOR = 0x7dd3c0
+export const MARKER_COLOR = 0xff9f43
 const SETTLE_FRAMES = 8
 
 type Point = {
@@ -120,6 +120,10 @@ export function createFullbodyControls({
     }
   }
   let selected: Point | null = null
+  let activePoint: Point | null = null
+  const rootOrigin = new Vector3()
+  let editMode: PoseEditMode = 'local'
+  let agentInput = false
   let mode: PoseManipulatorMode = 'move'
   let editingTorso = false
   let pendingInput = false
@@ -140,8 +144,23 @@ export function createFullbodyControls({
     driver.controls.setSpace('world')
     for (const point of points) {
       point.target.setVisible(
-        point.spec.tier !== 'detail' ||
-          point.spec.group === selected?.spec.group,
+        (editMode === 'local' &&
+          !/^(arm[LR]:(elbow-direction|palm|side)|leg[LR]:knee-direction)$/.test(
+            point.spec.id,
+          )) ||
+          [
+            'hips',
+            'chest',
+            'head',
+            'armL',
+            'armR',
+            'legL',
+            'legR',
+            'armL:elbow',
+            'armR:elbow',
+            'legL:elbow',
+            'legR:elbow',
+          ].includes(point.spec.id),
       )
       point.target.setMarkerMode(controlMode(point) === 'rotate')
       point.target.setExternalManipulator(point === selected)
@@ -155,6 +174,8 @@ export function createFullbodyControls({
     refresh()
   }
   const recordEdit = (point: Point) => {
+    if (activePoint !== point) point.effector.getWorldPosition(rootOrigin)
+    activePoint = point
     const torso = rig.torso.has(point.spec.bone)
     if (editingTorso && !torso) captureTorso()
     editingTorso = torso
@@ -165,7 +186,10 @@ export function createFullbodyControls({
   }
 
   for (const point of points) {
-    point.target.onPress = () => select(point)
+    point.target.onPress = () => {
+      point.effector.getWorldPosition(rootOrigin)
+      select(point)
+    }
     point.target.onMoved = () => {
       point.positionEnabled = true
       recordEdit(point)
@@ -174,6 +198,7 @@ export function createFullbodyControls({
 
   driver.onDragStart = () => {
     blankPress = null
+    selected?.effector.getWorldPosition(rootOrigin)
     selected?.target.beginExternalDrag()
     for (const {target} of points) target.setInteractive(false)
   }
@@ -250,54 +275,78 @@ export function createFullbodyControls({
     if (remainingFrames > 0) {
       remainingFrames--
       pendingInput = false
-      const constraints: IKConstraint[] = []
-      for (const {
-        effector,
-        target,
-        positionEnabled,
-        rotationEnabled,
-      } of points) {
-        if (positionEnabled || rotationEnabled)
-          constraints.push({
-            effector,
-            root: rig.hips,
-            target: target.position,
-            targetRot: target.quaternion,
-            posWeight: Number(positionEnabled),
-            rotWeight: Number(rotationEnabled),
-          })
-      }
-      const stability = editingTorso ? 0 : 0.4
-      if (stability > 0) {
-        constraints.push(
-          {
-            ...anchors[0],
-            posWeight: 2 * stability,
-            rotWeight: 0.65 * stability,
-          },
-          {...anchors[1], posWeight: stability, rotWeight: 0.8 * stability},
+      if (editMode === 'local' && activePoint && !agentInput) {
+        solveLocalPoint(
+          activePoint.spec,
+          activePoint.target.position,
+          activePoint.rotationEnabled
+            ? activePoint.target.quaternion
+            : undefined,
+          scale,
+          activePoint.effector,
+          rootOrigin,
         )
+      } else {
+        const constraints: IKConstraint[] = []
+        for (const {
+          effector,
+          target,
+          positionEnabled,
+          rotationEnabled,
+        } of points) {
+          if (positionEnabled || rotationEnabled)
+            constraints.push({
+              effector,
+              root: rig.hips,
+              target: target.position,
+              targetRot: target.quaternion,
+              posWeight: Number(positionEnabled),
+              rotWeight: Number(rotationEnabled),
+            })
+        }
+        const stability = editingTorso ? 0 : 0.4
+        if (stability > 0) {
+          constraints.push(
+            {
+              ...anchors[0],
+              posWeight: 2 * stability,
+              rotWeight: 0.65 * stability,
+            },
+            {...anchors[1], posWeight: stability, rotWeight: 0.8 * stability},
+          )
+        }
+        const supportPositions = support.map(
+          ({spec, target, positionEnabled}) => {
+            return !spec.offset && positionEnabled
+              ? target.position
+              : spec.bone.getWorldPosition(new Vector3())
+          },
+        )
+        solveIK(constraints, 6, 0.12, {
+          scale,
+          rootStep: 0.15 * (1 - 0.3 * stability),
+          rootClamp: 0.06,
+          comSupport: supportPositions,
+          comGain: 0.03 * (1 - stability),
+          rotGain: 0.5,
+        })
       }
-      const supportPositions = support.map(
-        ({spec, target, positionEnabled}) => {
-          return !spec.offset && positionEnabled
-            ? target.position
-            : spec.bone.getWorldPosition(new Vector3())
-        },
-      )
-      solveIK(constraints, 6, 0.12, {
-        scale,
-        rootStep: 0.15 * (1 - 0.3 * stability),
-        rootClamp: 0.06,
-        comSupport: supportPositions,
-        comGain: 0.03 * (1 - stability),
-        rotGain: 0.5,
-      })
     }
-    for (const {effector, target, positionEnabled, rotationEnabled} of points) {
+    for (const point of points) {
+      const {effector, target, positionEnabled, rotationEnabled} = point
       if (target.isDragging) continue
-      if (!positionEnabled) effector.getWorldPosition(target.position)
-      if (!rotationEnabled) effector.getWorldQuaternion(target.quaternion)
+      if (
+        !positionEnabled ||
+        (editMode === 'local' &&
+          !agentInput &&
+          (point !== activePoint || remainingFrames === 0))
+      )
+        effector.getWorldPosition(target.position)
+      if (
+        !rotationEnabled ||
+        (editMode === 'local' && !agentInput && point !== activePoint)
+      )
+        effector.getWorldQuaternion(target.quaternion)
     }
     if (remainingFrames > 0) invalidate()
   }
@@ -323,7 +372,12 @@ export function createFullbodyControls({
       }
       recordEdit(point)
       // 立即运行与拖动相同的求解步数，下一条 HTTP 命令可直接提交。
-      while (remainingFrames > 0) update()
+      agentInput = true
+      try {
+        while (remainingFrames > 0) update()
+      } finally {
+        agentInput = false
+      }
       return describePoint(point)
     },
     targets: points.map(({target}) => target),
@@ -335,6 +389,21 @@ export function createFullbodyControls({
     setManipulatorMode(next: PoseManipulatorMode) {
       mode = next
       refresh()
+    },
+    setEditMode(next: PoseEditMode) {
+      if (next === editMode) return
+      editMode = next
+      remainingFrames = 0
+      pendingInput = false
+      activePoint = null
+      for (const point of points) {
+        point.effector.getWorldPosition(point.target.position)
+        point.effector.getWorldQuaternion(point.target.quaternion)
+        point.positionEnabled = point.spec.positionEnabled
+        point.rotationEnabled = false
+      }
+      captureTorso()
+      select(null)
     },
     update,
     flush() {

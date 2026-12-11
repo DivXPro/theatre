@@ -24,6 +24,9 @@
 .cs-toolbar-group {
   @apply flex flex-none items-center gap-1;
 }
+.cs-toolbar-pose-modes {
+  gap: 4px;
+}
 .cs-toolbar-group + .cs-toolbar-group {
   @apply ml-1 pl-1;
   border-left: 1px solid var(--cs-theme-border, #303334);

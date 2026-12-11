@@ -86,6 +86,10 @@ export const en: Messages = {
   'pg.gizmo.scale.hint': 'Shortcut: S',
 
   'pg.posebar.posing': 'Posing',
+  'pg.posebar.mode': 'Pose mode',
+  'pg.posebar.local': 'Local',
+  'pg.posebar.fullbody': 'Full body',
+  'pg.posebar.done': 'Done',
   'pg.posebar.esc': 'Esc to finish',
   'pg.posebar.move.hint': 'Shortcut: W',
   'pg.posebar.rotate.hint': 'Shortcut: E',
@@ -354,6 +358,10 @@ export const zhCN: Messages = {
   'pg.gizmo.scale.hint': '快捷键 S',
 
   'pg.posebar.posing': '正在摆姿势',
+  'pg.posebar.mode': '姿势模式',
+  'pg.posebar.local': '局部',
+  'pg.posebar.fullbody': '全身',
+  'pg.posebar.done': '完成',
   'pg.posebar.esc': 'Esc 完成',
   'pg.posebar.move.hint': '快捷键 W',
   'pg.posebar.rotate.hint': '快捷键 E',

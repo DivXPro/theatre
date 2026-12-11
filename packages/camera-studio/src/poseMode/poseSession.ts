@@ -23,6 +23,57 @@ export type PoseSession =
   | {key: string; target: 'draft'; draft: DraftPoseSessionOptions}
 type PoseExitAction = 'save' | 'cancel'
 type PoseExitListener = (key: string, action?: PoseExitAction) => void
+export type PoseEditMode = 'local' | 'fullbody'
+let editMode: PoseEditMode = 'local'
+const editModeListeners = new Set<(mode: PoseEditMode) => void>()
+let fullbodyAvailable = true
+const capabilityListeners = new Set<(available: boolean) => void>()
+
+export function setFullbodyAvailable(available: boolean): void {
+  fullbodyAvailable = available
+  if (!available) setPoseEditMode('local')
+  for (const listener of capabilityListeners) listener(available)
+}
+
+export function useFullbodyAvailable(): boolean {
+  const [available, setAvailable] = useState(fullbodyAvailable)
+  useEffect(() => {
+    setAvailable(fullbodyAvailable)
+    capabilityListeners.add(setAvailable)
+    return () => {
+      capabilityListeners.delete(setAvailable)
+    }
+  }, [])
+  return available
+}
+
+export function getPoseEditMode(): PoseEditMode {
+  return editMode
+}
+
+export function setPoseEditMode(mode: PoseEditMode): void {
+  if (editMode === mode) return
+  editMode = mode
+  for (const listener of editModeListeners) listener(mode)
+}
+
+export function onPoseEditModeChange(
+  listener: (mode: PoseEditMode) => void,
+): () => void {
+  editModeListeners.add(listener)
+  return () => {
+    editModeListeners.delete(listener)
+  }
+}
+
+export function usePoseEditMode(): PoseEditMode {
+  const [mode, setMode] = useState(getPoseEditMode)
+  useEffect(() => {
+    setMode(getPoseEditMode())
+    return onPoseEditModeChange(setMode)
+  }, [])
+  return mode
+}
 
 let session: PoseSession | null = null
 // 会话的帧信息(帧模式判定结果):进会话时由 PoseModeRig 写入,随会话生灭
@@ -123,6 +174,8 @@ export function enterDraftPoseSession(
 
 function startPoseSession(next: PoseSession): void {
   if (session) requestPoseExit()
+  setPoseEditMode('local')
+  setFullbodyAvailable(true)
   session = next
   sessionFrame = null // 帧信息由新会话的 Rig 挂载后写入
   selectionModes = BOTH_MODES // 选中支持集同理(新会话从无限制造起)

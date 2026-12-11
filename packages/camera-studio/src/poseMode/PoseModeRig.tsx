@@ -22,7 +22,7 @@ import {
   findRootBone,
 } from './controlSpec'
 import {anyControlDragging} from './dragState'
-import {createFullbodyControls} from './fullbodyControls'
+import {createFullbodyControls, MARKER_COLOR} from './fullbodyControls'
 import {resolveFullbodyRig} from './fullbodyPoints'
 import {commitPoseSession, preparePoseSession} from './poseTrack'
 import type {PreparePose} from './poseTrack'
@@ -33,13 +33,16 @@ import {
 import {
   clearPoseSession,
   getPoseManipulatorMode,
+  getPoseEditMode,
   getPoseSelectionModes,
   getPoseSession,
   isPoseDirty,
   markPoseDirty,
   onPoseExitRequested,
+  onPoseEditModeChange,
   onPoseManipulatorModeChange,
   setPoseHitTester,
+  setFullbodyAvailable,
   setPoseManipulatorMode,
   setPoseSelectionModes,
   setPoseSessionFrame,
@@ -131,6 +134,7 @@ export function PoseModeRig({
       const facing = deriveHumanoidFacing(instance) ?? new Vector3(0, 0, -1)
       const scale = measureSkeletonScale(instance)
       const fullbody = resolveFullbodyRig(instance, facing)
+      setFullbodyAvailable(!!fullbody)
       const context = {
         scene: controlsScene,
         camera,
@@ -147,6 +151,8 @@ export function PoseModeRig({
           })
         : createLegacyControls(instance, rootBone, facing, context)
       ctlRef.current = ctl
+      if (ctl && 'setEditMode' in ctl && typeof ctl.setEditMode === 'function')
+        ctl.setEditMode(getPoseEditMode())
       solverRef.current = fullbody ? 'fullbody' : 'legacy'
       lastSelectedRef.current = null
       setPoseSelectionModes({move: true, rotate: true})
@@ -195,6 +201,11 @@ export function PoseModeRig({
     // 共享状态 → threeIK:顶部按钮切换时转发;进会话用记住的偏好初始化
     const offMode = onPoseManipulatorModeChange((m) => {
       ctlRef.current?.setManipulatorMode(m)
+      invalidate()
+    })
+    const offEditMode = onPoseEditModeChange((mode) => {
+      const ctl = ctlRef.current
+      if (ctl && 'setEditMode' in ctl) ctl.setEditMode(mode)
       invalidate()
     })
 
@@ -283,6 +294,7 @@ export function PoseModeRig({
       offCancel()
       offExit()
       offMode()
+      offEditMode()
       offPosition?.()
       setPoseHitTester(null)
       window.removeEventListener('keydown', onKey)
@@ -402,7 +414,15 @@ function createLegacyControls(
     scene,
     camera,
     dom,
-    controls: spec,
+    controls: spec.map((point) =>
+      point.kind === 'limb'
+        ? {
+            ...point,
+            color: MARKER_COLOR,
+            pole: {...(point as LimbControlSpec).pole, color: MARKER_COLOR},
+          }
+        : {...point, color: MARKER_COLOR},
+    ),
     facing,
     defaults: {
       rootRadius: 0.4 * scale,

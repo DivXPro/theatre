@@ -24,6 +24,7 @@ import {
   Image,
   IdentificationBadge,
   Path,
+  PersonSimple,
   PictureInPicture,
   Stop,
   SignOut,
@@ -38,6 +39,9 @@ import {
   getPoseManipulatorMode,
   onPoseManipulatorModeChange,
   setPoseManipulatorMode,
+  setPoseEditMode,
+  usePoseEditMode,
+  useFullbodyAvailable,
   usePoseSelectionModes,
   usePoseSessionKey,
 } from './poseMode/poseSession'
@@ -171,6 +175,8 @@ export function TopToolbar({
   const characterNamesLabel = t('pg.toolbar.characterNames')
   const poseSessionKey = usePoseSessionKey()
   const poseModes = usePoseSelectionModes()
+  const editMode = usePoseEditMode()
+  const fullbodyAvailable = useFullbodyAvailable()
   const [poseMode, setPoseMode] = useState(getPoseManipulatorMode)
   useEffect(() => {
     setPoseMode(getPoseManipulatorMode())
@@ -184,6 +190,31 @@ export function TopToolbar({
         role="toolbar"
         aria-label={t('pg.toolbar.actions')}
       >
+        {poseSessionKey && (
+          <div
+            className="cs-toolbar-tray cs-toolbar-pose-modes"
+            role="group"
+            aria-label={t('pg.posebar.mode')}
+          >
+            <ToolbarBtn
+              tip={t('pg.posebar.local')}
+              aria-pressed={editMode === 'local'}
+              className={editMode === 'local' ? 'selected' : undefined}
+              onClick={() => setPoseEditMode('local')}
+            >
+              <Crosshair size={18} aria-hidden="true" />
+            </ToolbarBtn>
+            <ToolbarBtn
+              tip={t('pg.posebar.fullbody')}
+              disabled={!fullbodyAvailable}
+              aria-pressed={editMode === 'fullbody'}
+              className={editMode === 'fullbody' ? 'selected' : undefined}
+              onClick={() => setPoseEditMode('fullbody')}
+            >
+              <PersonSimple size={18} aria-hidden="true" />
+            </ToolbarBtn>
+          </div>
+        )}
         <div
           className="cs-toolbar-tray"
           role="group"

@@ -10,6 +10,7 @@ export type FullbodyPointSpec = {
   group: string
   rotation: boolean
   positionEnabled: boolean
+  localRoot: Bone
   offset?: Vector3
 }
 
@@ -63,6 +64,15 @@ export function resolveFullbodyRig(model: Object3D, facing: Vector3) {
     worldOffset?: Vector3,
   ) => {
     if (!joint || !hasHipsAncestor(joint)) return
+    const side = group.endsWith('L') ? 'Left' : 'Right'
+    const limbRoot = group.startsWith('arm')
+      ? bone(`${side}UpperArm`)
+      : group.startsWith('leg')
+        ? bone(`${side}UpperLeg`)
+        : undefined
+    const detailRoot = /:(palm|side|heel|toe)$/.test(id) ? joint : undefined
+    const localRoot =
+      detailRoot ?? (id.endsWith(':clavicle') ? joint : limbRoot) ?? hips
     points.push({
       id,
       bone: joint,
@@ -70,6 +80,7 @@ export function resolveFullbodyRig(model: Object3D, facing: Vector3) {
       group,
       rotation,
       positionEnabled: /^(arm|leg)[LR]$/.test(id),
+      localRoot,
       offset: worldOffset && joint.worldToLocal(worldOffset),
     })
   }

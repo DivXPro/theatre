@@ -230,6 +230,57 @@ test('takeover cancels focused property, duration and rename drafts', async ({
   )
 })
 
+test('outline scrolls long object names with its horizontal scrollbar', async ({
+  page,
+}) => {
+  await openHost(page)
+  await addAnchor(page)
+  await outlineRow(page, anchorName).click({button: 'right'})
+  await page.getByText('Rename', {exact: true}).click()
+  const name = 'Long object name for testing horizontal scrolling 123456789'
+  const input = page
+    .locator('[data-header][data-renaming]')
+    .getByRole('textbox')
+  await input.fill(name)
+  await input.press('Enter')
+
+  const viewport = page.locator('#theatre-outline-tree')
+  const scrollbar = page.getByRole('scrollbar', {name: 'Scene objects'})
+  await expect(scrollbar).toBeVisible()
+  await scrollbar.focus()
+  await page.keyboard.press('End')
+  await expect
+    .poll(() => viewport.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(0)
+  const label = outlineRow(page, name).getByText(name, {exact: true})
+  const labelBounds = await label.boundingBox()
+  const viewportBounds = await viewport.boundingBox()
+  expect(labelBounds).not.toBeNull()
+  expect(viewportBounds).not.toBeNull()
+  expect(labelBounds!.x + labelBounds!.width).toBeLessThanOrEqual(
+    viewportBounds!.x + viewportBounds!.width + 1,
+  )
+  await page.keyboard.press('Home')
+  await expect
+    .poll(() => viewport.evaluate((element) => element.scrollLeft))
+    .toBe(0)
+  const thumb = await scrollbar.boundingBox()
+  expect(thumb).not.toBeNull()
+  await page.mouse.move(
+    thumb!.x + thumb!.width / 2,
+    thumb!.y + thumb!.height / 2,
+  )
+  await page.mouse.down()
+  await page.mouse.move(
+    thumb!.x + thumb!.width / 2 + 80,
+    thumb!.y + thumb!.height / 2,
+  )
+  await page.mouse.up()
+  await expect
+    .poll(() => viewport.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(0)
+})
+
 test('takeover cancels an in-flight keyframe drag before mouseup', async ({
   page,
 }) => {

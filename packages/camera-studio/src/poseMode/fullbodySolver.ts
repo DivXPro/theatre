@@ -4,6 +4,7 @@
  */
 import {MathUtils, Quaternion, Vector2, Vector3} from 'three'
 import type {Bone, Object3D} from 'three'
+import type {FullbodyPointSpec} from './fullbodyPoints'
 
 export type IKConstraint = {
   effector: Object3D
@@ -23,6 +24,56 @@ type SolveOptions = {
   comGain?: number
   rotGain?: number
   scale?: number
+}
+
+export function solveLocalPoint(
+  point: FullbodyPointSpec,
+  target: Vector3,
+  targetRot: Quaternion | undefined,
+  scale: number,
+  effector: Object3D = point.bone,
+  rootOrigin?: Vector3,
+): void {
+  const boundedTarget = target.clone()
+  const translateJoint = point.id !== 'hips' && effector === point.localRoot
+  if (translateJoint && rootOrigin) {
+    const displacement = boundedTarget.sub(rootOrigin)
+    if (displacement.length() > 0.2 * scale) displacement.setLength(0.2 * scale)
+    boundedTarget.add(rootOrigin)
+  } else if (point.id !== 'hips') {
+    const origin = point.localRoot.getWorldPosition(new Vector3())
+    let length = 0
+    let current: Object3D | null = effector
+    while (current && current !== point.localRoot) {
+      const parent: Object3D | null = current.parent
+      if (!parent) break
+      length += current
+        .getWorldPosition(new Vector3())
+        .distanceTo(parent.getWorldPosition(new Vector3()))
+      current = parent
+    }
+    const displacement = boundedTarget.clone().sub(origin)
+    if (current === point.localRoot && displacement.length() > length)
+      boundedTarget.copy(origin).add(displacement.setLength(length))
+  }
+  solveIK(
+    [
+      {
+        effector,
+        root: point.localRoot,
+        target: boundedTarget,
+        targetRot,
+        rotWeight: targetRot ? 1 : 0,
+      },
+    ],
+    6,
+    0.12,
+    {
+      scale,
+      allowRootTranslation: point.id === 'hips' || translateJoint,
+      rotGain: 0.5,
+    },
+  )
 }
 
 const EPSILON = 0.001

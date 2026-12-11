@@ -76,6 +76,7 @@ import {
 } from './selectionOutline'
 import {useModalGrab} from './modalGrab'
 import {disposeObjectTree} from './assetLibrary/dispose'
+import {enableSkinnedMeshPicking} from './skinnedMeshPicking'
 import {applyPose, captureBindPose} from './assetLibrary/pose'
 import {
   isPoseEntryUsed,
@@ -1466,6 +1467,7 @@ function PlacedModelCore({
   }, [])
   const instance = useMemo(() => {
     const cloned = SkeletonUtils.clone(group) as Group
+    enableSkinnedMeshPicking(cloned)
     cloneModelMaterials(cloned, {
       whiteManga: resolveControlSpec(cloned) !== null,
     })

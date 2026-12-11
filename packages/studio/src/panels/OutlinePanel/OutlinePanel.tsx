@@ -1,4 +1,4 @@
-import React, {useEffect, useLayoutEffect} from 'react'
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import styled from 'styled-components'
 import {panelZIndexes} from '@dreamerbird/studio/panels/BasePanel/common'
 import ProjectsList from './ProjectsList/ProjectsList'
@@ -66,6 +66,133 @@ const Content = styled.div`
     height: 20px;
   }
 `
+
+const TreeViewport = styled.div`
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+`
+
+const TreeContents = styled.div`
+  width: max-content;
+  min-width: 100%;
+`
+
+const ScrollTrack = styled.div`
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  height: 10px;
+  touch-action: none;
+`
+
+const ScrollThumb = styled.div`
+  ${pointerEventsAutoInNormalMode};
+  position: absolute;
+  top: 2px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--theatre-ui-secondary, #929a97);
+  cursor: pointer;
+  touch-action: none;
+`
+
+function OutlineTree({label}: {label: string}) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const contentsRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{start: number; scroll: number} | null>(null)
+  const [scroll, setScroll] = useState({width: 0, content: 0, left: 0})
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    const contents = contentsRef.current
+    if (!viewport || !contents) return
+    const update = () =>
+      setScroll({
+        width: viewport.clientWidth,
+        content: viewport.scrollWidth,
+        left: viewport.scrollLeft,
+      })
+    const observer = new ResizeObserver(update)
+    observer.observe(viewport)
+    observer.observe(contents)
+    viewport.addEventListener('scroll', update)
+    update()
+    return () => {
+      observer.disconnect()
+      viewport.removeEventListener('scroll', update)
+    }
+  }, [])
+
+  const maxScroll = Math.max(0, scroll.content - scroll.width)
+  const thumbWidth = Math.min(
+    scroll.width,
+    Math.max(24, (scroll.width * scroll.width) / (scroll.content || 1)),
+  )
+  const travel = scroll.width - thumbWidth
+  const thumbLeft = maxScroll > 0 ? (scroll.left / maxScroll) * travel : 0
+
+  return (
+    <>
+      <TreeViewport ref={viewportRef} id="theatre-outline-tree">
+        <TreeContents ref={contentsRef}>
+          <ProjectsList />
+        </TreeContents>
+      </TreeViewport>
+      {maxScroll > 0 && (
+        <ScrollTrack>
+          <ScrollThumb
+            role="scrollbar"
+            aria-label={label}
+            aria-controls="theatre-outline-tree"
+            aria-orientation="horizontal"
+            aria-valuemin={0}
+            aria-valuemax={maxScroll}
+            aria-valuenow={Math.round(scroll.left)}
+            tabIndex={0}
+            style={{width: thumbWidth, left: thumbLeft}}
+            onPointerDown={(event) => {
+              dragRef.current = {
+                start: event.clientX,
+                scroll: viewportRef.current?.scrollLeft ?? 0,
+              }
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerMove={(event) => {
+              if (!dragRef.current || !viewportRef.current || travel <= 0)
+                return
+              viewportRef.current.scrollLeft =
+                dragRef.current.scroll +
+                ((event.clientX - dragRef.current.start) / travel) * maxScroll
+            }}
+            onPointerUp={() => {
+              dragRef.current = null
+            }}
+            onPointerCancel={() => {
+              dragRef.current = null
+            }}
+            onKeyDown={(event) => {
+              if (!viewportRef.current) return
+              if (event.key === 'ArrowRight')
+                viewportRef.current.scrollLeft += 40
+              else if (event.key === 'ArrowLeft')
+                viewportRef.current.scrollLeft -= 40
+              else if (event.key === 'Home') viewportRef.current.scrollLeft = 0
+              else if (event.key === 'End')
+                viewportRef.current.scrollLeft = maxScroll
+              else return
+              event.preventDefault()
+            }}
+          />
+        </ScrollTrack>
+      )}
+    </>
+  )
+}
 
 const SceneName = styled.div`
   display: none;
@@ -141,7 +268,7 @@ const OutlinePanel: React.FC<{
         hidden={collapsed}
       >
         <Header>{t('workspace.objects')}</Header>
-        <ProjectsList />
+        <OutlineTree label={t('workspace.objects')} />
       </Content>
     </Container>
   )

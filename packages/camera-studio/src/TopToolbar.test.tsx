@@ -18,6 +18,7 @@ import './i18n'
 import {
   clearPoseSession,
   enterPoseSession,
+  enterDraftPoseSession,
   getPoseManipulatorMode,
   setPoseManipulatorMode,
   setPoseSelectionModes,
@@ -36,6 +37,33 @@ jest.doMock('react-merge-refs', () => ({
   },
 }))
 const {TopToolbar} = require('./TopToolbar') as typeof import('./TopToolbar')
+
+it('shows a separate pose mode tray and defaults to local on each session', () => {
+  const {el, unmount} = renderToolbar({})
+  try {
+    act(() => enterDraftPoseSession('character', {onCapture: () => {}}))
+    const local = modeButton(el, 'Local')
+    const tray = local.closest('[role="group"]')!
+    const editing = el.querySelector('[role="group"][aria-label="Editing"]')
+    expect(tray.nextElementSibling).toBe(editing)
+    expect(tray.contains(modeButton(el, 'Full body'))).toBe(true)
+    expect(local.querySelector('svg')).not.toBeNull()
+    expect(modeButton(el, 'Full body').querySelector('svg')).not.toBeNull()
+    expect(el.querySelector('[aria-label="Done"]')).toBeNull()
+    expect(modeButton(el, 'Local').getAttribute('aria-pressed')).toBe('true')
+    act(() => modeButton(el, 'Full body').click())
+    expect(modeButton(el, 'Full body').getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+    act(() => enterPoseSession('character'))
+    expect(modeButton(el, 'Local').getAttribute('aria-pressed')).toBe('true')
+    act(() => clearPoseSession())
+    expect(el.querySelector('[aria-label="Local"]')).toBeNull()
+  } finally {
+    act(() => clearPoseSession())
+    unmount()
+  }
+})
 
 function renderToolbar(overrides: {
   gizmoMode?: GizmoMode
