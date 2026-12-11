@@ -17,6 +17,8 @@ import type {
 import type {CameraEntry} from './cameraRegistry'
 import type {PathEntry} from './pathRegistry'
 import type {PlacementEntry} from './PlacementManager'
+import type {SceneObjectKind} from './agent/types'
+import type {CameraStudioObjectContextMenu} from './config'
 
 export const cameraOutlineMenuExtensionId = '@dreamerbird/camera-outline-menu'
 
@@ -33,6 +35,10 @@ export type CameraOutlineMenuCtx = {
   anchors: string[]
   placements: PlacementEntry[]
   paths: PathEntry[]
+  getObjectMenuItems?: (
+    kind: SceneObjectKind,
+    key: string,
+  ) => ReturnType<CameraStudioObjectContextMenu>
   handlers: CameraOutlineMenuHandlers
 }
 
@@ -52,7 +58,7 @@ export function setCameraOutlineMenuCtx(
 export function cameraOutlineObjectMenu(
   object: ISheetObject<any>,
 ): OutlineObjectMenuContribution | undefined {
-  if (!ctx) return undefined
+  if (!ctx || object.sheet !== ctx.sheet) return undefined
   return cameraOutlineMenuItems(object, ctx)
 }
 
@@ -68,20 +74,25 @@ export function cameraOutlineMenuItems(
   t: (key: string, vars?: InterpolationVars) => string = translate,
 ): OutlineObjectMenuContribution | undefined {
   const key = object.address.objectKey
+  let kind: SceneObjectKind | undefined
   let onDelete: (() => void) | undefined
 
   const camera = ctx.cameras.find((e) => e.cameraKey === key)
   if (camera) {
+    kind = 'camera'
     onDelete = () => ctx.handlers.removeCamera(camera)
   } else if (ctx.anchors.includes(key)) {
+    kind = 'anchor'
     onDelete = () => ctx.handlers.removeAnchor(key, object)
   } else if (ctx.placements.some((e) => e.key === key)) {
+    kind = 'model'
     onDelete = () => ctx.handlers.removePlacement(key)
   } else if (ctx.paths.some((e) => e.pathKey === key)) {
+    kind = 'path'
     onDelete = () => ctx.handlers.removePath(key)
   }
 
-  if (!onDelete) return undefined
+  if (!kind || !onDelete) return undefined
 
   const item: OutlineMenuItem = {
     type: 'normal',
@@ -89,5 +100,5 @@ export function cameraOutlineMenuItems(
     onSelect: onDelete,
     role: 'delete',
   }
-  return {items: [item]}
+  return {items: [item, ...(ctx.getObjectMenuItems?.(kind, key) ?? [])]}
 }

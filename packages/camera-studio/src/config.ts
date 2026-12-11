@@ -12,6 +12,8 @@ import type {
   StudioPanelVisibility,
 } from '@dreamerbird/core'
 import type {ReactNode} from 'react'
+import type {OutlineMenuItem} from '@dreamerbird/core/camera-studio'
+import type {SceneObjectId} from './agent/types'
 import type {WritableLibrarySource} from './assetLibrary/source'
 import type {CameraStudioErrorHandler} from './errors'
 import type {CameraFlows} from './hostFlows'
@@ -30,6 +32,11 @@ export type CameraStudioExport =
 export type CameraStudioSaveExport = (
   output: CameraStudioExport,
 ) => void | Promise<void>
+
+export type CameraStudioObjectContextMenu = (object: {
+  objectId: SceneObjectId
+  label: string
+}) => readonly Omit<OutlineMenuItem, 'role'>[] | undefined
 
 export type ViewportRenderingConfig = MangaViewportOptions & {
   initialMode?: ViewportRenderMode
@@ -79,6 +86,8 @@ export interface CameraStudioConfig {
   onSceneClosed?: (event: {projectId: string}) => void | Promise<void>
   /** 接管工具栏的图片和视频保存。回调失败经 onError 通知宿主。 */
   onSaveExport?: CameraStudioSaveExport
+  /** Additional actions for registered objects in the viewport and Scene Tree. */
+  objectContextMenu?: CameraStudioObjectContextMenu
   /** 可写资产库。接管场景状态时默认只读内置目录，可显式配置数据源。 */
   storage?: WritableLibrarySource | {namespace?: string} | false
   assets?: {
@@ -129,6 +138,7 @@ export type CameraSceneProps = {
   onCloseScene?: () => void
   /** Optional host actions alongside the viewport output controls. */
   headerActions?: ReactNode
+  objectContextMenu?: CameraStudioObjectContextMenu
 }
 
 export interface CameraStudioHandle {

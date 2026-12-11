@@ -148,6 +148,7 @@ export function resolveSceneProps(
     onFlows: config.flows?.onFlows,
     onError: config.onError,
     onSaveExport: config.onSaveExport,
+    objectContextMenu: config.objectContextMenu,
     ...(config.scene?.includeDemoModel === undefined
       ? {}
       : {includeDemoModel: config.scene.includeDemoModel}),

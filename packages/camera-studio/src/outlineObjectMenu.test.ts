@@ -91,6 +91,25 @@ describe('cameraOutlineMenuItems', () => {
     const ctx = makeCtx({cameras: [{cameraKey: 'Shot Camera'}]})
     expect(cameraOutlineMenuItems(asObject('Thingy'), ctx, t)).toBeUndefined()
   })
+
+  it('adds host actions for the clicked object alongside the built-in delete', () => {
+    const onSelect = jest.fn()
+    const getObjectMenuItems = jest.fn(() => [
+      {type: 'normal' as const, label: 'Reference in chat', onSelect},
+    ])
+    const ctx = makeCtx({
+      cameras: [{cameraKey: 'Shot Camera'}],
+      getObjectMenuItems,
+    })
+    const items = cameraOutlineMenuItems(asObject('Shot Camera'), ctx, t)!.items
+    expect(getObjectMenuItems).toHaveBeenCalledWith('camera', 'Shot Camera')
+    expect(items.map(({label}) => label)).toEqual([
+      'Delete',
+      'Reference in chat',
+    ])
+    items[1]!.onSelect()
+    expect(onSelect).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('cameraOutlineObjectMenu(注册扩展用)', () => {

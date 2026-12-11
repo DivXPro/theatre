@@ -8,6 +8,7 @@ import {
   PerspectiveCamera,
 } from '@react-three/drei'
 import {getStudioSync, onChange, val} from '@dreamerbird/core'
+import {readSceneOutline} from './sceneOutline'
 // 诊断撤销栈用:模块级单例直达私有 Studio(getStudioSync 返回的是 publicApi,
 // 空构造不存 internals,摸不到 _store._saaz——TheatreStudio.ts:121)
 import {
@@ -786,6 +787,7 @@ export function CameraScene({
   headerActions,
   onCloseScene,
   onSaveExport,
+  objectContextMenu,
 }: CameraSceneProps) {
   // CameraScene 本身在下面的 I18nProvider 外，单独订阅以更新直接渲染的文案。
   useSyncExternalStore(onLanguageChange, getLanguage, getLanguage)
@@ -986,6 +988,12 @@ export function CameraScene({
     )
   }, [anchors, sheet, userCanEdit])
 
+  const getObjectMenuItems = (kind: SceneObjectKind, key: string) =>
+    objectContextMenu?.({
+      objectId: formatSceneObjectId(kind, key),
+      label: readSceneOutline(sheet).names[key] ?? key,
+    })
+
   // 大纲右键删除走宿主注册表删除流程(与画布右键同一套真删);
   // extend 按 id 幂等覆盖,重复执行安全
   useEffect(() => {
@@ -1005,6 +1013,7 @@ export function CameraScene({
       anchors,
       placements: readPlacementEntries(sheet),
       paths,
+      getObjectMenuItems,
       handlers: {
         removeCamera: (entry) => {
           deleteCamera(entry)
@@ -2209,6 +2218,7 @@ export function CameraScene({
             {!readOnly && objectMenu && (
               <CanvasContextMenu
                 position={{x: objectMenu.x, y: objectMenu.y}}
+                extensionItems={getObjectMenuItems('model', objectMenu.key)}
                 items={buildObjectMenuItems(
                   {
                     mode: gizmoMode,
@@ -2280,6 +2290,7 @@ export function CameraScene({
             {!readOnly && pathMenu && (
               <CanvasContextMenu
                 position={{x: pathMenu.x, y: pathMenu.y}}
+                extensionItems={getObjectMenuItems('path', pathMenu.metaKey)}
                 items={buildPathMenuItems(
                   {
                     metaKey: pathMenu.metaKey,
@@ -2313,6 +2324,10 @@ export function CameraScene({
             {cameraMenu && (
               <CanvasContextMenu
                 position={cameraMenu}
+                extensionItems={getObjectMenuItems(
+                  'camera',
+                  cameraMenu.cameraKey,
+                )}
                 items={buildCameraMenuItems(
                   {
                     // 查看此镜头 = 设为活动 + 进镜头视角
@@ -2337,6 +2352,7 @@ export function CameraScene({
             {!readOnly && anchorMenu && (
               <CanvasContextMenu
                 position={{x: anchorMenu.x, y: anchorMenu.y}}
+                extensionItems={getObjectMenuItems('anchor', anchorMenu.key)}
                 items={buildAnchorMenuItems({
                   onDeleteAnchor: () => {
                     if (!userCanEdit()) return
