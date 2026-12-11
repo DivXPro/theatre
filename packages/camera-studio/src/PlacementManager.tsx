@@ -75,6 +75,7 @@ import {
   type SelectionOutlineRenderer,
 } from './selectionOutline'
 import {useModalGrab} from './modalGrab'
+import {captureSelectionTranslation} from './selectionTranslation'
 import {disposeObjectTree} from './assetLibrary/dispose'
 import {enableSkinnedMeshPicking} from './skinnedMeshPicking'
 import {applyPose, captureBindPose} from './assetLibrary/pose'
@@ -2436,6 +2437,13 @@ export function SelectionGizmo({
     node: Object3D
   } | null>(null)
   const [outlineNodes, setOutlineNodes] = useState<Object3D[]>([])
+  const [targets, setTargets] = useState<
+    {obj: ISheetObject<any>; node: Object3D}[]
+  >([])
+  const translationRef = useRef<{
+    start: Vector3
+    selection: ReturnType<typeof captureSelectionTranslation>
+  } | null>(null)
   const invalidate = useThree((s) => s.invalidate)
   const camera = useThree((s) => s.camera)
   const gl = useThree((s) => s.gl)
@@ -2481,7 +2489,19 @@ export function SelectionGizmo({
         const entry = obj.sheet === sheet ? getGizmoTargetEntry(obj) : undefined
         return entry ? [{obj, entry}] : []
       })
-      const primary = selected.find(({entry}) => entry.transformable)
+      const movable = selected.filter(({entry}) => entry.transformable)
+      const selectedNodes = new Set(movable.map(({entry}) => entry.node))
+      const primary = movable.find(({entry}) => {
+        for (let parent = entry.node.parent; parent; parent = parent.parent) {
+          if (selectedNodes.has(parent)) return false
+        }
+        return true
+      })
+      setTargets(
+        selected
+          .filter(({entry}) => entry.transformable)
+          .map(({obj, entry}) => ({obj, node: entry.node})),
+      )
       setTarget(
         primary
           ? {
@@ -2528,26 +2548,35 @@ export function SelectionGizmo({
         return
       // 箭头拖动中途不抢
       if (scrubRef.current) return
-      const {obj, node} = target
+      const {node} = target
+      const startPos = node.getWorldPosition(new Vector3())
+      const selection = captureSelectionTranslation(
+        targets.map((item) => item.node),
+      )
+      const objects = new Map(targets.map((item) => [item.node, item.obj]))
       startGrab({
-        startPos: node.getWorldPosition(new Vector3()),
+        startPos,
         dragging: false,
+        initialPointer: lastPointerRef.current,
         capture: (scrub, worldPos) => {
-          const local = worldPos.clone()
-          const parent = node.parent
-          if (parent) {
-            parent.updateWorldMatrix(true, false)
-            parent.worldToLocal(local)
-          }
-          scrub.capture(({set}) =>
-            set(obj.props.position, {x: local.x, y: local.y, z: local.z}),
-          )
+          const positions = selection.positions(worldPos.clone().sub(startPos))
+          scrub.capture(({set}) => {
+            for (const {node, position} of positions) {
+              const object = objects.get(node)
+              if (object)
+                set(object.props.position, {
+                  x: position.x,
+                  y: position.y,
+                  z: position.z,
+                })
+            }
+          })
         },
       })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hidden, target, startGrab, scrubRef])
+  }, [hidden, target, targets, startGrab, scrubRef])
 
   // 附着节点被移出场景(对象被删/卸载)时立刻摘掉手柄:否则 React
   // 重渲染前的空窗期里,helper 每帧更新都会撞 three 的
@@ -2600,6 +2629,15 @@ export function SelectionGizmo({
           mode={mode}
           onMouseDown={() => {
             if (!transform.start()) return
+            translationRef.current =
+              mode === 'translate'
+                ? {
+                    start: target.node.getWorldPosition(new Vector3()),
+                    selection: captureSelectionTranslation(
+                      targets.map((item) => item.node),
+                    ),
+                  }
+                : null
             suppressSelectBriefly()
             invalidate()
             const axis = (controlsRef.current as any)?.axis
@@ -2659,14 +2697,30 @@ export function SelectionGizmo({
                 const s = node.scale
                 set(target.obj.props.scale, {x: s.x, y: s.y, z: s.z})
               } else {
-                const p = node.position
-                set(target.obj.props.position, {x: p.x, y: p.y, z: p.z})
+                const translation = translationRef.current
+                if (!translation) return
+                const delta = node
+                  .getWorldPosition(new Vector3())
+                  .sub(translation.start)
+                const objects = new Map(
+                  targets.map((item) => [item.node, item.obj]),
+                )
+                for (const item of translation.selection.positions(delta)) {
+                  const object = objects.get(item.node)
+                  if (object)
+                    set(object.props.position, {
+                      x: item.position.x,
+                      y: item.position.y,
+                      z: item.position.z,
+                    })
+                }
               }
             })
           }}
           onMouseUp={() => {
             suppressSelectBriefly()
             transform.finish()
+            translationRef.current = null
             uniDragRef.current = null
           }}
         />

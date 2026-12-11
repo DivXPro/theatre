@@ -23,6 +23,7 @@ export type ModalGrabStart = {
   startPos: Vector3
   /** true = 鼠标已经按着(直接拖),松手确认;false = 键盘起手,点击确认 */
   dragging: boolean
+  initialPointer?: {x: number; y: number}
   /** 移动中调用:把世界坐标新位置写进 scrub(逐帧 capture) */
   capture: (scrub: IScrub, worldPos: Vector3) => void
 }
@@ -73,6 +74,18 @@ export function useModalGrab(editing: ProjectUserEditing): {
       const raycaster = new Raycaster()
       const hit = new Vector3()
       const delta = new Vector3()
+      const offset = new Vector3()
+      if (opts.initialPointer) {
+        const rect = gl.domElement.getBoundingClientRect()
+        ndc.set(
+          ((opts.initialPointer.x - rect.left) / rect.width) * 2 - 1,
+          -(((opts.initialPointer.y - rect.top) / rect.height) * 2 - 1),
+        )
+        raycaster.setFromCamera(ndc, camera)
+        if (raycaster.ray.intersectPlane(plane, hit)) {
+          offset.copy(opts.startPos).sub(hit)
+        }
+      }
 
       const end = (commit: boolean) => {
         if (finished) return
@@ -105,6 +118,7 @@ export function useModalGrab(editing: ProjectUserEditing): {
         )
         raycaster.setFromCamera(ndc, camera)
         if (!raycaster.ray.intersectPlane(plane, hit)) return
+        hit.add(offset)
         if (axis) {
           // 锁轴:只在轴方向上投影(Blender 的 G X/Y/Z)
           delta.copy(hit).sub(opts.startPos)
