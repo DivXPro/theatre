@@ -61,6 +61,9 @@ export const camera = {
   'pg.gizmo.scale.hint': 'Raccourci : S',
 
   'pg.posebar.posing': 'Édition de la pose',
+  'pg.posebar.mode': 'Mode de pose',
+  'pg.posebar.local': 'Local',
+  'pg.posebar.fullbody': 'Corps entier',
   'pg.posebar.esc': 'Échap pour terminer',
   'pg.posebar.move.hint': 'Raccourci : W',
   'pg.posebar.rotate.hint': 'Raccourci : E',

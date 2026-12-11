@@ -61,6 +61,9 @@ export const camera = {
   'pg.gizmo.scale.hint': 'Tastenkürzel: S',
 
   'pg.posebar.posing': 'Pose bearbeiten',
+  'pg.posebar.mode': 'Posenmodus',
+  'pg.posebar.local': 'Lokal',
+  'pg.posebar.fullbody': 'Ganzkörper',
   'pg.posebar.esc': 'Esc zum Beenden',
   'pg.posebar.move.hint': 'Tastenkürzel: W',
   'pg.posebar.rotate.hint': 'Tastenkürzel: E',

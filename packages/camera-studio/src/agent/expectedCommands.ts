@@ -25,6 +25,7 @@ export const EXPECTED_AGENT_COMMANDS = [
   'primitives.create',
   'materials.list',
   'materials.update',
+  'geometry.measureSeatContact',
   'assets.list',
   'assets.get',
   'assets.importModel',
