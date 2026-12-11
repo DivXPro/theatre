@@ -4,8 +4,8 @@
 pnpm lint-staged
 pnpm --filter @dreamerbird/dataverse run precommit
 
-# if there are unstaged changes in ./packages/dataverse/docs, fail
-if ! git diff --quiet --exit-code -- docs; then
-  echo "Please run 'pnpm --filter @dreamerbird/dataverse run doc' and commit the changes to the docs folder"
+if ! git diff --quiet --exit-code -- packages/dataverse/api ||
+  [ -n "$(git ls-files --others --exclude-standard -- packages/dataverse/api)" ]; then
+  echo "Please run 'pnpm --filter @dreamerbird/dataverse run docs' and stage the generated changes in packages/dataverse/api"
   exit 1
 fi
