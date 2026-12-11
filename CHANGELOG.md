@@ -1,5 +1,10 @@
 # Theatre.js changelog
 
+## 1.9.5
+
+- Camera Studio 支持宿主为视口和场景树中的对象添加自定义右键菜单项。
+- 工作区将 Three.js 和对应类型定义更新至 r187。在 Node.js 20.9 中，通过原生 CommonJS 加载 Three.js r187 会报 `ERR_REQUIRE_ESM`。
+
 ## 1.9.4
 
 - Camera Studio 姿势选择器按来源显示插件姿势分组。
