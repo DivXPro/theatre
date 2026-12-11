@@ -290,6 +290,11 @@ const FACADE_COMMANDS: ReadonlyArray<{
 }> = [
   {path: 'scene.getSnapshot', command: 'scene.getSnapshot'},
   {
+    path: 'geometry.measureSeatContact',
+    command: 'geometry.measureSeatContact',
+    args: {characterId: 'model:Person', seatId: 'model:Chair'},
+  },
+  {
     path: 'animationStrips.list',
     command: 'animationStrips.list',
     args: {objectId: 'model:M'},

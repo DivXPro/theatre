@@ -28,6 +28,7 @@ import {isGenerationSupersededError} from './runtime'
 import {subscribeSceneSheetObjects} from './runtime/objectRuntime'
 import {registerAllAgentCommands} from './registerCommands'
 import type {SceneApi, ObjectsApi} from './commands/scene'
+import type {GeometryApi} from './commands/seatContact'
 import type {CollectionsApi} from './commands/outline'
 import type {SelectionApi} from './commands/selection'
 import type {ModelsApi} from './commands/models'
@@ -64,6 +65,7 @@ export type CameraStudioApi = {
   describe(): RegistryDescription
   subscribe(listener: () => void): () => void
   readonly scene: SceneApi
+  readonly geometry: GeometryApi
   readonly selection: SelectionApi
   readonly objects: ObjectsApi
   readonly collections: CollectionsApi
@@ -263,6 +265,9 @@ export function createCameraStudioApi(
     },
     scene: {
       getSnapshot: () => invoke('scene.getSnapshot', undefined),
+    },
+    geometry: {
+      measureSeatContact: (args) => invoke('geometry.measureSeatContact', args),
     },
     selection: {
       get: () => invoke('selection.get', undefined),

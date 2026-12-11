@@ -25,6 +25,7 @@ Require `CAMERA_STUDIO_API_URL` and `CAMERA_STUDIO_TOKEN` from the deployer. The
 - Drive a single path over HTTP with `characterPaths.bind` and keyframe `characterPathProgress` from 0 to 100.
 - For several timed paths or clip-specific orientation, give the operator the [Studio path track steps](references/workflows.md#8-character-paths). The HTTP path commands cover single-path bindings.
 - Match body poses and hand gestures to the humanoid model's rig. Studio exposes default pose and gesture controls on humanoid models.
+- Check a seated character with `geometry.measureSeatContact` using `characterId` and `seatId` from the snapshot. The signed world-Y distance is in scene units; negative means sampled penetration, positive means a gap. `no_surface` is inconclusive. The tool estimates the seat from the most widely supported upward-facing height on the chair and samples hips-weighted skinned vertices. Unusual shapes or broad bases may select another surface; inspect the returned points, verify visually, and recheck after each pose or timeline change.
 - Edit Fullbody IK: start a pose session, list its control points, set a world-space target, then commit or cancel.
 - Set manga mode, shadows, halftone, or name labels: use `view.setRendering`, then read back `view.getRendering`.
 - Import an asset: upload, `assets.importModel`, then `wait`.

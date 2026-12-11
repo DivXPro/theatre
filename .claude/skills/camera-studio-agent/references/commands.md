@@ -1464,6 +1464,12 @@ Send `{objectId, name, expectedRevision}` to set one placed object's display nam
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
 
+## `geometry.measureSeatContact`
+
+Call with `{"characterId":"model:Person","seatId":"model:Chair"}`, using actual IDs from `scene.getSnapshot`. The result reports `status` (`separated`, `contact`, `penetrating`, or `no_surface`), `signedDistance`, world-space `characterPoint` and `seatPoint`, `sampleCount`, `candidateCount`, and `tolerance`. Distances are in scene units; negative values indicate sampled penetration. `no_surface` and null distances mean the result is inconclusive.
+
+The query estimates the seat height by sampling upward-facing chair surfaces across a horizontal grid and selecting the height with the widest support. It then samples at most 1024 currently deformed vertices weighted to a hips/pelvis bone, below the bone, against surfaces near that height along world Y. This avoids treating a narrow chair-back top as the seat. It is an approximation: broad bases, unusually shaped chairs, sparse vertices, thighs, and unusual rigs can still lead to missed or misleading results. It does not prove absence of mesh intersection. Inspect the points and verify visually, and rerun after changing pose or timeline position. Unsupported rigs return `INVALID_STATE`.
+
 ## `poses.saveCurrent`
 
 - Kind: `mutation`
