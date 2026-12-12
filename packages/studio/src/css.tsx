@@ -61,23 +61,23 @@ const GlobalStyle =
     ? createGlobalStyle`
         :host {
           all: initial;
-          --theatre-panel-bg: #282b2f;
-          --theatre-panel-bg-95: rgba(40, 43, 47, 0.95);
-          --theatre-panel-bg-80: rgba(40, 43, 47, 0.8);
-          --theatre-panel-bg-65: rgba(40, 43, 47, 0.65);
-          --theatre-panel-bg-99: rgba(40, 43, 47, 0.99);
-          --theatre-panel-border: #1f1f1f;
-          --theatre-text-primary: #ffffff;
-          --theatre-text-secondary: #cccccc;
-          --theatre-text-muted: #888888;
-          --theatre-head-title: #bbbbbb;
+          --theatre-panel-bg: #181a1d;
+          --theatre-panel-bg-95: rgba(24, 26, 29, 0.95);
+          --theatre-panel-bg-80: rgba(24, 26, 29, 0.8);
+          --theatre-panel-bg-65: rgba(24, 26, 29, 0.65);
+          --theatre-panel-bg-99: rgba(24, 26, 29, 0.99);
+          --theatre-panel-border: #303334;
+          --theatre-text-primary: #e6e8eb;
+          --theatre-text-secondary: #b4b8ba;
+          --theatre-text-muted: #a0a5ad;
+          --theatre-head-title: #e6e8eb;
           --theatre-head-punctuation: #808080;
-          --theatre-accent: #40aaa4;
+          --theatre-accent: #a8dcc8;
           --theatre-shadow-color: rgba(0, 0, 0, 0.25);
           --theatre-font-family: -apple-system, BlinkMacSystemFont, Segoe WPC, Segoe Editor, HelveticaNeue-Light, Ubuntu, Droid Sans, sans-serif;
-          --theatre-font-size: 11px;
-          --theatre-panel-radius: 11px;
-          --theatre-input-bg: #202224;
+          --theatre-font-size: 12px;
+          --theatre-panel-radius: 10px;
+          --theatre-input-bg: #232629;
           --theatre-selected-bg: #202c27;
           --theatre-selected-border: #3b5148;
           color: var(--theatre-text-primary);

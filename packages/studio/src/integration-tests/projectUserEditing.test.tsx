@@ -107,13 +107,17 @@ test('locking discards a live property draft while Agent edits and native copy s
       root.render(<ObjectDetails objects={[obj]} />)
     })
 
+    const expandPosition = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="position"]',
+    )!
+    await act(async () => expandPosition.click())
     const xInput = Array.from(
       container.querySelectorAll<HTMLInputElement>('input[type="text"]'),
     ).find((input) => input.value === '12')!
     expect(xInput).toBeDefined()
-    const keyframeButton = xInput
-      .closest('[data-active]')!
-      .querySelector<HTMLButtonElement>('button[data-keyframe-state]')!
+    const keyframeButton = container.querySelector<HTMLButtonElement>(
+      'button[data-keyframe-state][aria-label^="position X"]',
+    )!
     const sequence = objPublicAPI.sheet.sequence
     await act(async () => xInput.focus())
     await setNativeInputValue(xInput, '20')
@@ -175,6 +179,8 @@ test('locking discards a live property draft while Agent edits and native copy s
     })
     expect(val(x)).toBe(99)
 
+    await act(async () => keyframeButton.click())
+    expect(keyframeButton.dataset.keyframeState).toBe('off')
     await act(async () => keyframeButton.click())
     expect(sequence.getKeyframes(x)).toMatchObject([{position: 0, value: 99}])
   } finally {

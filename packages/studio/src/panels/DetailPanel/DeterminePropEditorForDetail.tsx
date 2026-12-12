@@ -22,7 +22,7 @@ import DetailSimplePropEditor from './DeterminePropEditorForDetail/DetailSimpleP
  */
 const DeterminePropEditorForDetail: React.FC<
   IDeterminePropEditorForDetailProps<PropTypeConfig['type']>
-> = ({propConfig, visualIndentation, pointerToProp, obj}) => {
+> = ({propConfig, visualIndentation, pointerToProp, obj, vectorLabel}) => {
   // 配置为 hidden 的属性不在属性面板出现(纯数据底账,只走 API/视口工具,
   // 比如运镜路径的控制点名单);时间轴等其他界面不受这个标记影响
   if (propConfig.hidden) return <></>
@@ -57,6 +57,7 @@ const DeterminePropEditorForDetail: React.FC<
         visualIndentation={visualIndentation}
         pointerToProp={pointerToProp}
         propConfig={propConfig}
+        vectorLabel={vectorLabel}
       />
     )
   }
@@ -67,6 +68,7 @@ export default DeterminePropEditorForDetail
 type IDeterminePropEditorForDetailProps<K extends PropTypeConfig['type']> =
   IDetailEditablePropertyProps<K> & {
     visualIndentation: number
+    vectorLabel?: string
   }
 type IDetailEditablePropertyProps<K extends PropTypeConfig['type']> = {
   obj: SheetObject

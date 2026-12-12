@@ -106,6 +106,7 @@ const GlobalToolbar: React.FC<{
         data-cs-outline-collapsed={showCollapsedOutline ? '' : undefined}
       >
         <LeftStrip />
+        <ConnectionStatusBadge status={connectionStatus} />
         {!outlineHidden && (
           <OutlineToggle
             className="cs-studio-outline-toggle"
@@ -142,7 +143,6 @@ const GlobalToolbar: React.FC<{
             {conflicts.length}
           </NumberOfConflictsIndicator>
         ) : null}
-        <ConnectionStatusBadge status={connectionStatus} />
         <ExtensionToolbar showLeftDivider toolbarId="global" />
       </SubContainer>
       <SubContainer>

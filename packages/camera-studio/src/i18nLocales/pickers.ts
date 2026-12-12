@@ -1,6 +1,7 @@
 export const pickerMessages = {
   en: {
     'pg.picker.back': 'Back to folders',
+    'pg.picker.clearSearch': 'Clear search',
     'pg.picker.chooseFolder': 'Choose a folder to browse models',
     'pg.picker.searchFolders': 'Search folders or models',
     'pg.picker.searchModels': 'Search this folder',
@@ -19,6 +20,7 @@ export const pickerMessages = {
   },
   'zh-CN': {
     'pg.picker.back': '返回目录',
+    'pg.picker.clearSearch': '清空搜索',
     'pg.picker.chooseFolder': '先选择目录，再挑选具体模型',
     'pg.picker.searchFolders': '搜索目录或模型',
     'pg.picker.searchModels': '搜索当前目录',
@@ -36,6 +38,7 @@ export const pickerMessages = {
   },
   ja: {
     'pg.picker.back': 'フォルダー一覧に戻る',
+    'pg.picker.clearSearch': '検索をクリア',
     'pg.picker.chooseFolder': 'フォルダーを選んでモデルを表示',
     'pg.picker.searchFolders': 'フォルダーまたはモデルを検索',
     'pg.picker.searchModels': 'このフォルダー内を検索',
@@ -54,6 +57,7 @@ export const pickerMessages = {
   },
   ko: {
     'pg.picker.back': '폴더 목록으로 돌아가기',
+    'pg.picker.clearSearch': '검색 지우기',
     'pg.picker.chooseFolder': '폴더를 선택해 모델을 찾아보세요',
     'pg.picker.searchFolders': '폴더 또는 모델 검색',
     'pg.picker.searchModels': '현재 폴더 검색',
@@ -72,6 +76,7 @@ export const pickerMessages = {
   },
   ru: {
     'pg.picker.back': 'К списку папок',
+    'pg.picker.clearSearch': 'Очистить поиск',
     'pg.picker.chooseFolder': 'Выберите папку для просмотра моделей',
     'pg.picker.searchFolders': 'Поиск папок или моделей',
     'pg.picker.searchModels': 'Поиск в текущей папке',
@@ -90,6 +95,7 @@ export const pickerMessages = {
   },
   de: {
     'pg.picker.back': 'Zurück zur Ordnerliste',
+    'pg.picker.clearSearch': 'Suche löschen',
     'pg.picker.chooseFolder': 'Ordner auswählen, um Modelle zu sehen',
     'pg.picker.searchFolders': 'Ordner oder Modelle suchen',
     'pg.picker.searchModels': 'Diesen Ordner durchsuchen',
@@ -108,6 +114,7 @@ export const pickerMessages = {
   },
   es: {
     'pg.picker.back': 'Volver a las carpetas',
+    'pg.picker.clearSearch': 'Borrar búsqueda',
     'pg.picker.chooseFolder': 'Elige una carpeta para ver sus modelos',
     'pg.picker.searchFolders': 'Buscar carpetas o modelos',
     'pg.picker.searchModels': 'Buscar en esta carpeta',
@@ -126,6 +133,7 @@ export const pickerMessages = {
   },
   pt: {
     'pg.picker.back': 'Voltar às pastas',
+    'pg.picker.clearSearch': 'Limpar pesquisa',
     'pg.picker.chooseFolder': 'Escolha uma pasta para ver os modelos',
     'pg.picker.searchFolders': 'Buscar pastas ou modelos',
     'pg.picker.searchModels': 'Buscar nesta pasta',
@@ -144,6 +152,7 @@ export const pickerMessages = {
   },
   fr: {
     'pg.picker.back': 'Retour aux dossiers',
+    'pg.picker.clearSearch': 'Effacer la recherche',
     'pg.picker.chooseFolder': 'Choisissez un dossier pour voir ses modèles',
     'pg.picker.searchFolders': 'Rechercher des dossiers ou des modèles',
     'pg.picker.searchModels': 'Rechercher dans ce dossier',

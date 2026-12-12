@@ -1,12 +1,29 @@
 import {__private} from '@dreamerbird/core'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {HistoricPositionalSequence} from '@dreamerbird/core/types/private/core'
-import type {SerializablePrimitive} from '@dreamerbird/core/types/public'
+import type {
+  BasicKeyframe,
+  SerializablePrimitive,
+} from '@dreamerbird/core/types/public'
 import {getPointerParts} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
 import getStudio from '@dreamerbird/studio/getStudio'
 import {encodePathToProp} from '@dreamerbird/utils/pathToProp'
 import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
+
+export function findPropertyKeyframeAtPosition(
+  keys: readonly BasicKeyframe[],
+  position: number,
+  snappedPosition: number,
+): BasicKeyframe | undefined {
+  const exact = keys.find((key) => key.position === position)
+  return (
+    exact ??
+    (position === snappedPosition
+      ? undefined
+      : keys.find((key) => key.position === snappedPosition))
+  )
+}
 
 export function togglePropertyKeyframe<T extends SerializablePrimitive>(
   obj: SheetObject,
@@ -17,9 +34,11 @@ export function togglePropertyKeyframe<T extends SerializablePrimitive>(
   const currentTime = sequence.position
   const snappedTime = sequence.closestGridPosition(currentTime)
   const keys = sequence.publicApi.getKeyframes(pointer)
-  const existing =
-    keys.find((key) => key.position === currentTime) ??
-    keys.find((key) => key.position === snappedTime)
+  const existing = findPropertyKeyframeAtPosition(
+    keys,
+    currentTime,
+    snappedTime,
+  )
   const value = obj.getValueByPointer(pointer)
   const {path} = getPointerParts(pointer)
   const key = encodePathToProp(path)

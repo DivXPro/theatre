@@ -795,6 +795,17 @@ export function AssetLibraryPanel({
     )
   })
   const isPicker = kind === 'model' || kind === 'pose'
+  const modelResultsEmpty =
+    kind === 'model' &&
+    (modelGroup ? visibleModels.length === 0 : visibleGroups.length === 0)
+  const pickerQuery =
+    kind === 'pose' ? poseQuery : modelGroup ? modelQuery : directoryQuery
+  const setPickerQuery =
+    kind === 'pose'
+      ? setPoseQuery
+      : modelGroup
+        ? setModelQuery
+        : setDirectoryQuery
   const searchLabel = t(
     kind === 'pose'
       ? 'pg.picker.searchPoses'
@@ -909,19 +920,8 @@ export function AssetLibraryPanel({
             type="search"
             aria-label={searchLabel}
             placeholder={searchLabel}
-            value={
-              kind === 'pose'
-                ? poseQuery
-                : modelGroup
-                  ? modelQuery
-                  : directoryQuery
-            }
-            onChange={(event) => {
-              const value = event.currentTarget.value
-              if (kind === 'pose') setPoseQuery(value)
-              else if (modelGroup) setModelQuery(value)
-              else setDirectoryQuery(value)
-            }}
+            value={pickerQuery}
+            onChange={(event) => setPickerQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key !== 'Escape') event.stopPropagation()
             }}
@@ -1085,17 +1085,25 @@ export function AssetLibraryPanel({
             {t('pg.lib.animationNoResults')}
           </p>
         )}
-        {((kind === 'model' &&
-          (modelGroup
-            ? visibleModels.length === 0
-            : visibleGroups.length === 0)) ||
+        {(modelResultsEmpty ||
           (kind === 'pose' && visiblePoses.length === 0)) && (
           <p className="cs-picker-empty" role="status">
             {t('pg.picker.noResults')}
           </p>
         )}
+        {modelResultsEmpty && (pickerQuery || modelGroup) && (
+          <button
+            type="button"
+            className="cs-picker-reset"
+            onClick={() =>
+              pickerQuery ? setPickerQuery('') : setModelGroup(null)
+            }
+          >
+            {t(pickerQuery ? 'pg.picker.clearSearch' : 'pg.picker.back')}
+          </button>
+        )}
       </div>
-      {kind === 'model' && modelGroup && (
+      {kind === 'model' && modelGroup && !modelResultsEmpty && (
         <div className="cs-picker-footer">{t('pg.lib.modelCardTitle')}</div>
       )}
 

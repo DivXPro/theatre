@@ -19,9 +19,12 @@ import useLockSet from '@dreamerbird/studio/uiComponents/useLockSet'
 import {usePresenceListenersOnRootElement} from '@dreamerbird/studio/uiComponents/usePresence'
 import {__private} from '@dreamerbird/core'
 import {collapsedTimelineHeight} from '@dreamerbird/studio/panels/SequenceEditorPanel/TransportBar'
+import ChevronDown from '@dreamerbird/studio/uiComponents/icons/ChevronDown'
+import {useT} from '@dreamerbird/studio/i18n'
 const {isSheetObject} = __private.instanceTypes
 
 const panelTop = 52
+const inspectorContentId = 'theatre-inspector-content'
 
 const Container = styled.div<{$pin: boolean; $dockTop?: number}>`
   ${pointerEventsAutoInNormalMode};
@@ -55,6 +58,10 @@ const Container = styled.div<{$pin: boolean; $dockTop?: number}>`
     --inspector-top: 94px;
     width: min(294px, calc(100% - 24px));
   }
+`
+
+const InspectorToggle = styled.button`
+  display: none;
 `
 
 const Header = styled.div`
@@ -111,6 +118,11 @@ const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
 }) => {
   const pin = useVal(getStudio().atomP.ahistoric.pinDetails) !== false
   const hidden = useVal(getStudio().ephemeralAtom.pointer.hiddenPanels.details)
+  const [collapsed, setCollapsed] = useState(false)
+  const t = useT()
+  const toggleLabel = t(
+    collapsed ? 'workspace.inspector.expand' : 'workspace.inspector.collapse',
+  )
 
   const hotspotActive = useHotspot('right')
 
@@ -163,11 +175,25 @@ const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
             isDetailPanelHoveredB.set(false)
           }}
         >
-          <Header>
+          <Header
+            className="cs-studio-inspector-header"
+            data-cs-inspector-collapsed={collapsed ? '' : undefined}
+          >
+            <InspectorToggle
+              className="cs-studio-inspector-toggle"
+              type="button"
+              aria-controls={inspectorContentId}
+              aria-expanded={!collapsed}
+              aria-label={toggleLabel}
+              title={toggleLabel}
+              onClick={() => setCollapsed((value) => !value)}
+            >
+              <ChevronDown />
+            </InspectorToggle>
             <Heading title={shownName}>{shownName}</Heading>
             <SheetPath title={sheetPath}>{sheetPath}</SheetPath>
           </Header>
-          <Body>
+          <Body id={inspectorContentId} hidden={collapsed}>
             <ObjectDetails objects={[obj]} />
           </Body>
         </Container>
@@ -176,7 +202,7 @@ const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
     // 无选中物体时不显示面板(项目行选中也不再弹 ProjectDetails 空面板,
     // 2026-10-16 用户定夺:整块去掉,Export to JSON 入口随之移除)
     return null
-  }, [showDetailsPanel, hidden, sequenceDockTop])
+  }, [showDetailsPanel, hidden, sequenceDockTop, collapsed, toggleLabel])
 }
 
 export default function DetailPanelWithContext(props: {

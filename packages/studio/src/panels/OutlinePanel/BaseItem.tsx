@@ -13,7 +13,7 @@ export const Container = styled.li`
   display: flex;
   justify-content: flex-start;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
 `
 
 export const BaseHeader = styled.div``
@@ -22,8 +22,8 @@ const Header = styled(BaseHeader)`
   position: relative;
   margin-top: 2px;
   margin-bottom: 2px;
-  margin-left: calc(4px + var(--depth) * 16px);
-  padding-left: 4px;
+  margin-inline: 4px;
+  padding-left: calc(4px + var(--depth) * 16px);
   padding-right: 8px;
   gap: 4px;
   height: 26px;
@@ -37,12 +37,15 @@ const Header = styled(BaseHeader)`
 
   border-radius: 6px;
   color: var(--theatre-text-primary);
-  background: var(--theatre-panel-bg-65);
-  backdrop-filter: blur(14px);
+  background: transparent;
   border: 1px solid transparent;
 
   &.descendant-is-selected {
-    background: var(--theatre-selected-bg);
+    color: var(--theatre-text-secondary);
+  }
+
+  &[data-renaming] {
+    background: var(--theatre-panel-bg-65);
   }
 
   ${pointerEventsAutoInNormalMode};
@@ -60,17 +63,12 @@ const Header = styled(BaseHeader)`
     background: var(--theatre-selected-bg);
     border-color: var(--theatre-selected-border);
   }
-
-  @supports not (backdrop-filter: blur()) {
-    background: var(--theatre-panel-bg-95);
-  }
 `
 
 export const outlineItemFont = css`
   font-weight: 500;
-  font-size: 11px;
-  & {
-  }
+  font-size: 12px;
+  line-height: 18px;
 `
 
 const Head_Label = styled.span`

@@ -1,7 +1,5 @@
 import type * as propTypes from '@dreamerbird/core/types/public'
-import {getPointerParts} from '@dreamerbird/dataverse'
-import type {Pointer, Prism} from '@dreamerbird/dataverse'
-import {last} from 'lodash-es'
+import type {Prism} from '@dreamerbird/dataverse'
 import React from 'react'
 import type {useEditingToolsForSimplePropInDetailsPanel} from '@dreamerbird/studio/propEditors/useEditingToolsForSimpleProp'
 import styled from 'styled-components'
@@ -10,7 +8,6 @@ import {propNameTextCSS} from '@dreamerbird/studio/propEditors/utils/propNameTex
 import type {PropHighlighted} from '@dreamerbird/studio/panels/SequenceEditorPanel/whatPropIsHighlighted'
 import {rowIndentationFormulaCSS} from './rowIndentationFormulaCSS'
 import {useVal} from '@dreamerbird/react'
-import {usePropLabel} from '@dreamerbird/studio/i18n'
 import useChordial from '@dreamerbird/studio/uiComponents/chordial/useChodrial'
 import type {$FixMe} from '@dreamerbird/core/types/public'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
@@ -28,6 +25,8 @@ const Left = styled.div`
   padding-inline: ${rowIndentationFormulaCSS} 4px;
   display: flex;
   align-items: center;
+  min-width: 0;
+  gap: 2px;
 `
 
 const PropNameContainer = styled.div<{
@@ -64,37 +63,32 @@ const InputContainer = styled.div`
   padding: 1px 6px 1px 2px;
 `
 
-type ISingleRowPropEditorProps<T> = {
+type ISingleRowPropEditorProps = {
   propConfig: propTypes.PropTypeConfig
-  pointerToProp: Pointer<T>
   obj: SheetObject
+  label: string
+  inputLabel: string
   editingTools: ReturnType<typeof useEditingToolsForSimplePropInDetailsPanel>
   isPropHighlightedD: Prism<PropHighlighted>
 }
 
-export function SingleRowPropEditor<T>({
+export function SingleRowPropEditor({
   propConfig,
-  pointerToProp,
   obj,
+  label,
+  inputLabel,
   editingTools,
   children,
   isPropHighlightedD,
-}: React.PropsWithChildren<ISingleRowPropEditorProps<T>>): React.ReactElement<
+}: React.PropsWithChildren<ISingleRowPropEditorProps>): React.ReactElement<
   any,
   any
 > | null {
-  const label =
-    usePropLabel(propConfig.label) ?? last(getPointerParts(pointerToProp).path)
-
-  const title = ['obj', 'props', ...getPointerParts(pointerToProp).path].join(
-    '.',
-  )
-
   const isHighlighted = useVal(isPropHighlightedD)
 
   const {targetRef} = useChordial(() => {
     return {
-      title,
+      title: inputLabel,
       items: editingTools.contextMenuItems,
     }
   }, obj.address.projectId)
@@ -108,6 +102,7 @@ export function SingleRowPropEditor<T>({
         >
           <span>{label}</span>
         </PropNameContainer>
+        {editingTools.controlIndicators}
       </Left>
 
       <InputContainer>

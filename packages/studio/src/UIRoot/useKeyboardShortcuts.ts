@@ -1,4 +1,4 @@
-import {useEffect} from 'react'
+import {useEffect, useState} from 'react'
 import getStudio from '@dreamerbird/studio/getStudio'
 import {cmdIsDown} from '@dreamerbird/utils/keyboardUtils'
 import {getSelectedSequence} from '@dreamerbird/studio/selectors'
@@ -22,6 +22,7 @@ export function enablePlayPauseKeyboardShortcut() {
 
 export default function useKeyboardShortcuts() {
   const studio = getStudio()
+  const [sidePanelsHidden, setSidePanelsHidden] = useState(false)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // 宿主已接管的按键不抢:本监听挂在 window 级(画布焦点下同样触发),
@@ -62,6 +63,11 @@ export default function useKeyboardShortcuts() {
       ) {
         if (!playPauseKeyboardShortcutIsEnabled) return
         // Control the playback using the `Space` key
+        if (
+          target?.isContentEditable ||
+          target?.closest?.('button, summary, select, [role="button"]')
+        )
+          return
         const seq = getSelectedSequence()
         if (seq && !getSequenceEditorView(seq.publicApi)) {
           if (seq.playing) {
@@ -146,6 +152,15 @@ export default function useKeyboardShortcuts() {
         } else {
           return
         }
+      } else if (
+        e.altKey &&
+        e.shiftKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        (e.code === 'Backslash' || e.code === 'IntlBackslash')
+      ) {
+        if (target?.isContentEditable || e.isComposing) return
+        if (!e.repeat) setSidePanelsHidden((hidden) => !hidden)
       }
       // alt + \
       else if (
@@ -172,6 +187,7 @@ export default function useKeyboardShortcuts() {
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [])
+  return sidePanelsHidden
 }
 
 type ControlledPlaybackStateBox = Atom<

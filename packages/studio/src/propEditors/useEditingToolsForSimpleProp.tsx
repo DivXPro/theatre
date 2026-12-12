@@ -14,14 +14,18 @@ import type {
 } from '@dreamerbird/core/types/public'
 import type {PropTypeConfig_AllSimples} from '@dreamerbird/core/types/public'
 import type {SequenceTrackId} from '@dreamerbird/core/types/public'
-import DefaultOrStaticValueIndicator from './DefaultValueIndicator'
 import type {NearbyKeyframes} from './getNearbyKeyframesOfTrack'
 import {getNearbyKeyframesOfTrack} from './getNearbyKeyframesOfTrack'
+import {
+  findPropertyKeyframeAtPosition,
+  togglePropertyKeyframe,
+} from './propertyKeyframes'
 import type {NearbyKeyframesControls} from './NextPrevKeyframeCursors'
 import NextPrevKeyframeCursors from './NextPrevKeyframeCursors'
 import type {ContextMenuItem} from '@dreamerbird/studio/uiComponents/chordial/chordialInternals'
 import {__private} from '@dreamerbird/core'
 import type {$IntentionalAny} from '@dreamerbird/core/types/public'
+import {useT} from '@dreamerbird/studio/i18n'
 import {
   getProjectUserEditing,
   isProjectReadOnly,
@@ -29,15 +33,19 @@ import {
   useProjectUserEditingCancel,
 } from '@dreamerbird/studio/projectUserEditing'
 
-const {isPropConfSequencable} = __private.propTypeUtils
+const {
+  keyframeUtils,
+  propTypeUtils: {isPropConfSequencable},
+} = __private
+
+type PropMenuItem = Extract<ContextMenuItem, {type: 'normal'}> & {label: string}
 
 interface EditingToolsCommon<T> {
   value: T
   readOnly: boolean
   beingScrubbed: boolean
-  contextMenuItems: Array<ContextMenuItem>
-  /** e.g. `< • >` or `<   >` for {@link EditingToolsSequenced} */
-  controlIndicators: React.ReactElement
+  contextMenuItems: PropMenuItem[]
+  keyframeControls?: NearbyKeyframesControls
 
   temporarilySetValue(v: T): void
   discardTemporaryValue(): void
@@ -158,7 +166,7 @@ function createPrism<T extends SerializablePrimitive>(
         ),
       ) === true
 
-    const contextMenuItems: ContextMenuItem[] = []
+    const contextMenuItems: PropMenuItem[] = []
 
     const common: EditingToolsCommon<T> = {
       ...editPropValue,
@@ -167,7 +175,6 @@ function createPrism<T extends SerializablePrimitive>(
       readOnly: false,
       beingScrubbed,
       contextMenuItems,
-      controlIndicators: <></>,
     }
 
     const isSequencable = isPropConfSequencable(propConfig)
@@ -183,7 +190,7 @@ function createPrism<T extends SerializablePrimitive>(
       if (isSequenced) {
         contextMenuItems.push({
           type: 'normal',
-          label: 'Make static',
+          label: 'property.makeStatic',
           callback: () => {
             getStudio()!.transaction(({stateEditors}) => {
               const propAddress = {...obj.address, pathToProp}
@@ -208,7 +215,15 @@ function createPrism<T extends SerializablePrimitive>(
                 sequenceTrackId
               ],
             )
-            const sequencePosition = val(obj.sheet.getSequence().positionPrism)
+            const sequence = obj.sheet.getSequence()
+            const sequencePosition = val(sequence.positionPrism)
+            const currentKey =
+              track &&
+              findPropertyKeyframeAtPosition(
+                keyframeUtils.getSortedKeyframesCached(track.keyframes),
+                sequencePosition,
+                sequence.closestGridPosition(sequencePosition),
+              )
             return getNearbyKeyframesOfTrack(
               obj,
               track && {
@@ -216,7 +231,7 @@ function createPrism<T extends SerializablePrimitive>(
                 id: sequenceTrackId,
                 sheetObject: obj,
               },
-              sequencePosition,
+              currentKey?.position ?? sequencePosition,
             )
           },
           [sequenceTrackId],
@@ -236,17 +251,7 @@ function createPrism<T extends SerializablePrimitive>(
           }
         }
 
-        const toggle = () => {
-          if (nearbyKeyframes.cur) {
-            getStudio()!.transaction((api) => {
-              api.unset(pointerToProp)
-            })
-          } else {
-            getStudio()!.transaction((api) => {
-              api.set(pointerToProp, common.value)
-            })
-          }
-        }
+        const toggle = () => togglePropertyKeyframe(obj, pointerToProp)
         const controls: NearbyKeyframesControls = {
           cur: nearbyKeyframes.cur
             ? {
@@ -282,19 +287,12 @@ function createPrism<T extends SerializablePrimitive>(
               : undefined,
         }
 
-        const nextPrevKeyframeCursors = (
-          <NextPrevKeyframeCursors
-            {...controls}
-            projectId={obj.address.projectId}
-          />
-        )
-
         const ret: EditingToolsSequenced<T> = {
           ...common,
           type: 'Sequenced',
           shade,
           nearbyKeyframes,
-          controlIndicators: nextPrevKeyframeCursors,
+          keyframeControls: controls,
         }
 
         return ret
@@ -308,7 +306,7 @@ function createPrism<T extends SerializablePrimitive>(
     if (typeof staticOverride !== 'undefined') {
       contextMenuItems.push({
         type: 'normal',
-        label: 'Reset to default',
+        label: 'property.reset',
         callback: () => {
           getStudio()!.transaction(({unset: unset}) => {
             unset(pointerToProp)
@@ -318,19 +316,18 @@ function createPrism<T extends SerializablePrimitive>(
     }
 
     if (isSequencable) {
+      const addTrack = () => {
+        if (isProjectReadOnly(obj.address.projectId)) return
+        getStudio()!.publicApi.transaction(({sequenceProp}) => {
+          sequenceProp(pointerToProp)
+        })
+      }
       contextMenuItems.push({
         type: 'normal',
-        label: 'Sequence',
-        callback: () => {
-          getStudio()!.transaction(({stateEditors}) => {
-            const propAddress = {...obj.address, pathToProp}
-
-            stateEditors.coreByProject.historic.sheetsById.sequence.setPrimitivePropAsSequenced(
-              propAddress,
-            )
-          })
-        },
+        label: 'property.addTrack',
+        callback: addTrack,
       })
+      common.keyframeControls = {cur: {type: 'unsequenced', toggle: addTrack}}
     }
 
     if (typeof staticOverride !== 'undefined') {
@@ -338,14 +335,6 @@ function createPrism<T extends SerializablePrimitive>(
         ...common,
         type: 'Static',
         shade: common.beingScrubbed ? 'Static_BeingScrubbed' : 'Static',
-        controlIndicators: (
-          <DefaultOrStaticValueIndicator
-            hasStaticOverride={true}
-            obj={obj}
-            pathToProp={pathToProp}
-            propConfig={propConfig}
-          />
-        ),
       }
       return ret
     }
@@ -354,14 +343,6 @@ function createPrism<T extends SerializablePrimitive>(
       ...common,
       type: 'Default',
       shade: 'Default',
-      controlIndicators: (
-        <DefaultOrStaticValueIndicator
-          hasStaticOverride={true}
-          obj={obj}
-          pathToProp={pathToProp}
-          propConfig={propConfig}
-        />
-      ),
     }
 
     return ret
@@ -396,7 +377,9 @@ export function useEditingToolsForSimplePropInDetailsPanel<
   pointerToProp: Pointer<T>,
   obj: SheetObject,
   propConfig: PropTypeConfig_AllSimples,
-): EditingTools<T> {
+  detailLabel?: string,
+): EditingTools<T> & {controlIndicators: React.ReactElement | null} {
+  const t = useT()
   const der = getPrism(pointerToProp, obj, propConfig)
   const tools = usePrismInstance(der)
   const readOnly = useProjectReadOnly(obj.address.projectId)
@@ -404,10 +387,28 @@ export function useEditingToolsForSimplePropInDetailsPanel<
     tools.discardTemporaryValue()
   })
 
-  if (!readOnly) return {...tools, readOnly: false}
+  const controlIndicators = tools.keyframeControls ? (
+    <NextPrevKeyframeCursors
+      {...tools.keyframeControls}
+      projectId={obj.address.projectId}
+      detailLabel={detailLabel}
+    />
+  ) : null
+
+  if (!readOnly) {
+    return {
+      ...tools,
+      controlIndicators,
+      contextMenuItems: tools.contextMenuItems.map((item) => ({
+        ...item,
+        label: t(item.label),
+      })),
+    }
+  }
 
   return {
     ...tools,
+    controlIndicators,
     readOnly: true,
     temporarilySetValue() {},
     permanentlySetValue() {},

@@ -160,23 +160,35 @@ function VectorComponentEditor<TPropTypeConfig extends PropTypeConfig_Number>({
   pointerToProp,
   obj,
   axis,
+  vectorLabel,
 }: Pick<
   IDetailSimplePropEditorProps<TPropTypeConfig>,
   'obj' | 'pointerToProp' | 'propConfig'
-> & {axis: string}) {
+> & {axis: string; vectorLabel: string}) {
+  const inputLabel = `${vectorLabel} ${axis.toUpperCase()}`
   const editingTools = useEditingToolsForSimplePropInDetailsPanel(
     pointerToProp,
     obj,
     propConfig,
   )
+  const {targetRef} = useChordial(
+    () => ({title: inputLabel, items: editingTools.contextMenuItems}),
+    obj.address.projectId,
+  )
 
   return (
-    <PropertyNumberField axis={axis}>
+    <PropertyNumberField
+      axis={axis}
+      ref={(field) => {
+        targetRef.current = field
+      }}
+    >
       <NumberPropEditor
         editingTools={editingTools}
         propConfig={propConfig}
         value={editingTools.value}
         obj={obj}
+        ariaLabel={inputLabel}
       />
     </PropertyNumberField>
   )
@@ -205,17 +217,18 @@ function CompoundPropHeader<
   obj,
   propConfig,
   visualIndentation,
+  label,
   isVector,
   isCollapsed,
   onToggle,
 }: ICompoundPropDetailEditorProps<TPropTypeConfig> & {
+  label: string
   isVector: boolean
   isCollapsed: boolean
   onToggle: () => void
 }) {
   const t = useT()
   const pathToProp = getPointerParts(pointerToProp).path
-  const label = usePropLabel(propConfig.label) ?? String(last(pathToProp))
   const tools = useEditingToolsForCompoundProp(
     pointerToProp as $FixMe,
     obj,
@@ -231,7 +244,7 @@ function CompoundPropHeader<
   )
   const {targetRef} = useChordial(
     () => ({
-      title: ['obj', 'props', ...pathToProp].join('.'),
+      title: label,
       items: tools.contextMenuItems,
     }),
     obj.address.projectId,
@@ -270,6 +283,9 @@ function DetailCompoundPropEditor<
   visualIndentation,
 }: ICompoundPropDetailEditorProps<TPropTypeConfig>) {
   const t = useT()
+  const label =
+    usePropLabel(propConfig.label) ??
+    String(last(getPointerParts(pointerToProp).path) ?? '')
   const isRoot = visualIndentation === 1
   const isVector = !isRoot && isVectorProp(propConfig)
 
@@ -303,6 +319,7 @@ function DetailCompoundPropEditor<
       pointerToProp={(pointerToProp as $FixMe)[key] as Pointer<$FixMe>}
       obj={obj}
       visualIndentation={visualIndentation + 1}
+      vectorLabel={isVector ? label : undefined}
     />
   )
   const renderSection = (title: string, entries: typeof allSubs) =>
@@ -339,6 +356,7 @@ function DetailCompoundPropEditor<
           obj={obj}
           propConfig={propConfig}
           visualIndentation={visualIndentation}
+          label={label}
           isVector={isVector}
           isCollapsed={isCollapsed}
           onToggle={() => isCollapsedAtom.set(!isCollapsedAtom.get())}
@@ -351,6 +369,7 @@ function DetailCompoundPropEditor<
               <VectorComponentEditor
                 key={'prop-' + subPropKey}
                 axis={subPropKey}
+                vectorLabel={label}
                 // @ts-ignore
                 propConfig={subPropConfig}
                 pointerToProp={

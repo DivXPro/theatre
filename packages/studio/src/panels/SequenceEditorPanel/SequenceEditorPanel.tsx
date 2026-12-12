@@ -25,6 +25,8 @@ import {usePresenceListenersOnRootElement} from '@dreamerbird/studio/uiComponent
 import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
 import type {UIPanelId} from '@dreamerbird/core/types/private'
 import {__private} from '@dreamerbird/core'
+import {useT} from '@dreamerbird/studio/i18n'
+import {useProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 import {
   additionalRowCountsAsTrack,
   getAdditionalSequenceRows,
@@ -81,6 +83,20 @@ const TimelineArea = styled.div`
   position: relative;
   min-width: 0;
   min-height: 0;
+`
+
+const EmptyTimelineHint = styled.p`
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  margin: 0;
+  padding-inline: 12px;
+  color: var(--theatre-ui-muted, #9b9b9b);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
 `
 
 const EditorTimelineArea = styled(TimelineArea)`
@@ -211,6 +227,7 @@ const SequenceEditorPanel: React.FC<{
     >
       <Content
         sheet={sheet}
+        hasAnyTracks={hasAnyTracks}
         onCollapse={() => setCollapsedOverride(true)}
         onDockTopChange={onDockTopChange}
         editorView={editorView}
@@ -222,11 +239,23 @@ const SequenceEditorPanel: React.FC<{
 
 const Content: React.FC<{
   sheet: Sheet | undefined
+  hasAnyTracks: boolean
   onCollapse: () => void
   onDockTopChange?: (top: number | undefined) => void
   editorView: ReturnType<typeof getSequenceEditorView>
   safeArea: SafeAreaInsets
-}> = ({sheet, onCollapse, onDockTopChange, editorView, safeArea}) => {
+}> = ({
+  sheet,
+  hasAnyTracks,
+  onCollapse,
+  onDockTopChange,
+  editorView,
+  safeArea,
+}) => {
+  const t = useT()
+  const readOnly = useProjectReadOnly(sheet?.address.projectId)
+  const emptyHint =
+    !hasAnyTracks && !readOnly ? t('workspace.timeline.emptyHint') : undefined
   const {dims} = usePanel()
   useLayoutEffect(() => {
     onDockTopChange?.(sheet ? dims.top : undefined)
@@ -325,6 +354,7 @@ const Content: React.FC<{
 
     const graphEditorAvailable = val(layoutP.graphEditorDims.isAvailable)
     const graphEditorOpen = val(layoutP.graphEditorDims.isOpen)
+    const leftWidth = val(layoutP.leftDims.width)
 
     return (
       <Container
@@ -338,9 +368,7 @@ const Content: React.FC<{
         <TransportBar sheet={sheet} collapsed={false} onToggle={onCollapse} />
         <ContentBody $sidebarWidth={sidebarWidth} $offset={transportBarHeight}>
           <TimelineArea data-sequence-editor-tracks="">
-            <LeftBackground
-              style={{width: `${val(layoutP.leftDims.width)}px`}}
-            />
+            <LeftBackground style={{width: leftWidth}} />
             <FrameStampPositionProvider layoutP={layoutP}>
               <DopeSheet key={key + '-dopeSheet'} layoutP={layoutP} />
               {graphEditorOpen && (
@@ -349,6 +377,11 @@ const Content: React.FC<{
               {graphEditorAvailable && <GraphEditorToggle layoutP={layoutP} />}
               <RightOverlay layoutP={layoutP} />
             </FrameStampPositionProvider>
+            {emptyHint && (
+              <EmptyTimelineHint style={{left: leftWidth}}>
+                {emptyHint}
+              </EmptyTimelineHint>
+            )}
           </TimelineArea>
           {sidebar && (
             <TimelineSidebar data-sequence-editor-sidebar="">
@@ -358,7 +391,7 @@ const Content: React.FC<{
         </ContentBody>
       </Container>
     )
-  }, [dims, containerNode, sheet, onCollapse, editorView, safeArea])
+  }, [dims, containerNode, sheet, onCollapse, editorView, safeArea, emptyHint])
 }
 
 export default SequenceEditorPanel

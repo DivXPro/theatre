@@ -2,6 +2,7 @@ import {useVal} from '@dreamerbird/react'
 import getStudio from '@dreamerbird/studio/getStudio'
 import React from 'react'
 import styled from 'styled-components'
+import {useT} from '@dreamerbird/studio/i18n'
 
 /**
  * Shown when persistence (IndexedDB) is unavailable and the studio degrades to
@@ -26,10 +27,11 @@ const Container = styled.div`
 
 export const PersistenceStatusBanner: React.FC = () => {
   const status = useVal(getStudio().ephemeralAtom.pointer.persistenceStatus)
+  const t = useT()
   if (status !== 'degraded') return null
   return (
-    <Container data-testid="persistence-banner">
-      This session's state won't be saved.
+    <Container data-testid="persistence-banner" role="alert">
+      {t('workspace.storageUnavailable')}
     </Container>
   )
 }

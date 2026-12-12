@@ -8,6 +8,7 @@ function NumberPropEditor({
   editingTools,
   value,
   autoFocus,
+  ariaLabel,
   obj,
   readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_Number>) {
@@ -33,6 +34,8 @@ function NumberPropEditor({
       nudge={nudge}
       dragSnapSteps={[snapStep, snapStep / 10]}
       autoFocus={autoFocus}
+      aria-label={ariaLabel}
+      inputMode="decimal"
       readOnly={readOnly}
       projectId={obj?.address.projectId}
     />

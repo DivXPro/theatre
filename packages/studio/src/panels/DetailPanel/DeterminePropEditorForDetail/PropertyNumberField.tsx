@@ -10,29 +10,35 @@ const Field = styled.div`
   min-height: 23px;
   padding: 1px 2px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 5px;
   background: var(--theatre-input-bg);
 
-  &:focus-within {
+  &:hover {
     border-color: var(--theatre-selected-border);
+  }
+
+  &:focus-within {
+    border-color: var(--theatre-accent);
   }
 
   > div {
     min-width: 0;
   }
   input {
+    font-variant-numeric: tabular-nums;
     min-width: 0;
     padding-inline: 3px;
     text-align: right;
-    font-variant-numeric: tabular-nums;
   }
 `
 
 const Axis = styled.span`
   flex: none;
-  padding-left: 4px;
+  min-width: 13px;
+  text-align: center;
   color: var(--theatre-text-muted);
-  font: 10px monospace;
+  font-size: 10px;
+  font-weight: 600;
 
   &[data-axis='x'] {
     color: var(--theatre-ui-axis-x, #d9a39c);
@@ -45,14 +51,18 @@ const Axis = styled.span`
   }
 `
 
-export function PropertyNumberField({
-  axis,
-  children,
-}: React.PropsWithChildren<{axis?: string}>) {
+export const PropertyNumberField = React.forwardRef<
+  HTMLDivElement,
+  React.PropsWithChildren<{axis?: string}>
+>(function PropertyNumberField({axis, children}, ref) {
   return (
-    <Field>
-      {axis && <Axis data-axis={axis}>{axis.toUpperCase()}</Axis>}
+    <Field ref={ref}>
+      {axis && (
+        <Axis aria-hidden="true" data-axis={axis}>
+          {axis.toUpperCase()}
+        </Axis>
+      )}
       {children}
     </Field>
   )
-}
+})

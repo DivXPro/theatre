@@ -19,6 +19,7 @@ function findGizmoLayout(
   left: DOMRect | undefined,
   right: DOMRect | undefined,
   timeline: DOMRect | undefined,
+  inspectorCollapsed: boolean,
 ): GizmoLayout | null {
   function visible(rect: DOMRect | undefined) {
     return rect &&
@@ -35,7 +36,10 @@ function findGizmoLayout(
   const leftPanel = visible(left)
   const rightPanel = visible(right)
   const bottom = visible(timeline)?.top ?? viewport.bottom
-  const initialTop = viewport.top + GIZMO_TOP
+  const initialTop =
+    inspectorCollapsed && rightPanel
+      ? rightPanel.bottom + GIZMO_INSET
+      : viewport.top + GIZMO_TOP
   const tops = [initialTop]
   for (const panel of [leftPanel, rightPanel]) {
     if (panel) tops.push(Math.max(initialTop, panel.bottom + GIZMO_INSET))
@@ -97,7 +101,7 @@ export function usePreviewLayout(sceneRef: RefObject<HTMLDivElement | null>) {
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ['class'],
+        attributeFilter: ['class', 'hidden', 'data-cs-inspector-collapsed'],
       })
       compute()
     }
@@ -138,6 +142,21 @@ export function usePreviewLayout(sceneRef: RefObject<HTMLDivElement | null>) {
       }
       const timelineRect = timeline?.getBoundingClientRect()
       const detailRect = details?.getBoundingClientRect()
+      const outlineRect = outline?.getBoundingClientRect()
+      const inspectorCollapsed = !!details?.querySelector(
+        '[data-cs-inspector-collapsed]',
+      )
+      if (scene && viewport) {
+        const compact =
+          !outlineRect?.height ||
+          !!outline?.querySelector('.cs-studio-outline-content[hidden]')
+        scene.toggleAttribute('data-outline-compact', compact)
+        const pickerTop = Math.max(
+          viewport.top + 64,
+          compact ? (outlineRect?.bottom ?? 0) + GAP_PX : 0,
+        )
+        scene.style.setProperty('--cs-model-picker-top', `${pickerTop}px`)
+      }
       const bottomClearance = timelineRect?.height
         ? Math.max(
             MIN_PREVIEW_BOTTOM,
@@ -145,8 +164,13 @@ export function usePreviewLayout(sceneRef: RefObject<HTMLDivElement | null>) {
           )
         : MIN_PREVIEW_BOTTOM
       const width = previewWidth(viewport?.width ?? window.innerWidth)
+      const canStackPreview =
+        inspectorCollapsed &&
+        detailRect &&
+        detailRect.bottom + 2 * GIZMO_INSET + (width * 9) / 16 <=
+          window.innerHeight - bottomClearance
       const inspectorInset =
-        viewport && detailRect?.width
+        viewport && detailRect?.width && !canStackPreview
           ? viewport.right - detailRect.left + GAP_PX
           : DEFAULT_RIGHT
       const right =
@@ -162,9 +186,10 @@ export function usePreviewLayout(sceneRef: RefObject<HTMLDivElement | null>) {
       const gizmo = viewport
         ? findGizmoLayout(
             viewport,
-            outline?.getBoundingClientRect(),
+            outlineRect,
             detailRect,
             timelineRect,
+            !!canStackPreview,
           )
         : DEFAULT_GIZMO_LAYOUT
       setLayout((prev) =>
@@ -188,6 +213,8 @@ export function usePreviewLayout(sceneRef: RefObject<HTMLDivElement | null>) {
       panelMutations.disconnect()
       hostMutations.disconnect()
       studioHost?.style.removeProperty('--theatre-camera-top')
+      scene?.removeAttribute('data-outline-compact')
+      scene?.style.removeProperty('--cs-model-picker-top')
       window.removeEventListener('resize', compute)
       window.removeEventListener('scroll', compute, true)
     }

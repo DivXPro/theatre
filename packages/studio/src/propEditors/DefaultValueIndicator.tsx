@@ -5,13 +5,14 @@ import type {PathToProp} from '@dreamerbird/utils/pathToProp'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {PropTypeConfig} from '@dreamerbird/core/types/public'
 import {__private} from '@dreamerbird/core'
+import {useT} from '@dreamerbird/studio/i18n'
 import {
   isProjectReadOnly,
   useProjectReadOnly,
 } from '@dreamerbird/studio/projectUserEditing'
 const {isPropConfigComposite, iteratePropType} = __private.propTypeUtils
 
-const Container = styled.div<{
+const Container = styled.button<{
   $hasStaticOverride: boolean
 }>`
   width: 16px;
@@ -19,31 +20,36 @@ const Container = styled.div<{
   display: flex;
   justify-content: center;
   align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   cursor: pointer;
   color: var(--theatre-text-muted);
   opacity: ${({$hasStaticOverride}) => ($hasStaticOverride ? 0.85 : 0.55)};
 
-  &:hover {
+  &:hover:not(:disabled),
+  &:focus-visible {
     color: var(--theatre-ui-keyframe-selected, #e0c917);
     opacity: 1;
   }
+
+  &:focus-visible {
+    outline: 1px solid var(--theatre-accent);
+    outline-offset: -1px;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
 `
 
-const DefaultIcon = styled.div`
+const Icon = styled.span`
   width: 5px;
   height: 5px;
   border-radius: 1px;
   transform: rotate(45deg);
-  /* border: 1px solid currentColor; */
   background-color: currentColor;
-`
-
-const FilledIcon = styled.div`
-  width: 5px;
-  height: 5px;
-  background-color: currentColor;
-  border-radius: 1px;
-  transform: rotate(45deg);
 `
 
 const DefaultOrStaticValueIndicator: React.FC<{
@@ -53,6 +59,8 @@ const DefaultOrStaticValueIndicator: React.FC<{
   propConfig: PropTypeConfig
 }> = (props) => {
   const {hasStaticOverride, obj, propConfig, pathToProp} = props
+  const t = useT()
+  const action = t('property.addAllTracks')
   const readOnly = useProjectReadOnly(obj.address.projectId)
   const sequenceCb = () => {
     if (isProjectReadOnly(obj.address.projectId)) return
@@ -69,16 +77,14 @@ const DefaultOrStaticValueIndicator: React.FC<{
   }
   return (
     <Container
+      type="button"
       $hasStaticOverride={hasStaticOverride}
-      aria-disabled={readOnly}
+      disabled={readOnly}
       onClick={sequenceCb}
-      title="Sequence this prop"
+      aria-label={action}
+      title={action}
     >
-      {hasStaticOverride ? (
-        <FilledIcon title="The default value is overridden" />
-      ) : (
-        <DefaultIcon title="This is the default value for this prop" />
-      )}
+      <Icon aria-hidden="true" />
     </Container>
   )
 }

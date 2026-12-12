@@ -16,7 +16,7 @@ const Container = styled.div`
 `
 
 export const stampsGridTheme = {
-  fullUnitStampColor: `var(--theatre-ui-secondary, #6a6a6a)`,
+  fullUnitStampColor: 'var(--theatre-ui-muted, #9b9b9b)',
   stampFontSize: '10px',
   subUnitStampColor: 'var(--theatre-ui-muted, #373737)',
 }
@@ -39,20 +39,23 @@ const FullSecondStampsContainer = styled.div`
 
   & > span {
     position: absolute;
-    display: block;
     top: 9px;
-    left: -10px;
-    color: ${stampsGridTheme.fullUnitStampColor};
-    text-align: center;
+    transform: translate(-50%, -50%);
     font-size: ${stampsGridTheme.stampFontSize};
-    width: 20px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 
     &.full-unit {
       color: ${stampsGridTheme.fullUnitStampColor};
+      font-size: 11px;
     }
 
     &.sub-unit {
       color: ${stampsGridTheme.subUnitStampColor};
+    }
+
+    &.origin {
+      transform: translate(6px, -50%);
     }
   }
 
@@ -121,7 +124,7 @@ function drawStamps(
       innerHTML += createStampClass(
         sequencePositionFormatter.formatFullUnitForGrid(posInUnitSpace),
         posInClippedSpace,
-        'full-unit',
+        posInUnitSpace === 0 ? 'full-unit origin' : 'full-unit',
       )
     } else {
       innerHTML += createStampClass(
@@ -138,9 +141,7 @@ function drawStamps(
 function createStampClass(
   pos: string,
   x: number,
-  type: 'full-unit' | 'sub-unit',
+  type: 'full-unit' | 'full-unit origin' | 'sub-unit',
 ) {
-  return `<span class="${type}" style="transform: translate3d(${x.toFixed(
-    1,
-  )}px, -50%, 0);">${pos}</span>`
+  return `<span class="${type}" style="left: ${x.toFixed(1)}px;">${pos}</span>`
 }

@@ -1,5 +1,7 @@
 import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
 import getStudio from '@dreamerbird/studio/getStudio'
+import {outlineSelection} from '@dreamerbird/studio/selectors'
+import {projectDisplayNameOf} from '@dreamerbird/studio/panels/OutlinePanel/outlineOps/displayName'
 import DropdownChevron from '@dreamerbird/studio/uiComponents/icons/DropdownChevron'
 import {useVal} from '@dreamerbird/react'
 import React, {useEffect, useRef, useState} from 'react'
@@ -17,7 +19,7 @@ const Container = styled.div<{$clickable: boolean}>`
   cursor: default;
   ${(props) => (props.$clickable ? 'cursor: pointer;' : '')}
   position: relative;
-  &:hover {
+  &[data-menu]:hover {
     --chevron-down: 1;
     background: var(--theatre-ui-hover, rgba(255, 255, 255, 0.08));
   }
@@ -40,6 +42,10 @@ const Separator = styled.span`
   color: var(--theatre-ui-muted, rgba(255, 255, 255, 0.38));
 `
 const WorkspaceName = styled.span`
+  max-width: min(30vw, 280px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   :host([data-camera-workspace]) & {
     color: var(--theatre-text-primary);
     font-weight: 600;
@@ -87,6 +93,20 @@ const MenuItem = styled.li`
   }
 `
 
+function ProjectName() {
+  const selection = useVal(outlineSelection)
+  const projects = useVal(getStudio().projectsP)
+  const projectId = selection[0]?.address.projectId ?? Object.keys(projects)[0]
+  const project = projects[projectId]
+  if (!project) return null
+  const name = projectDisplayNameOf(project)
+  return (
+    <Container $clickable={false}>
+      <WorkspaceName title={name}>{name}</WorkspaceName>
+    </Container>
+  )
+}
+
 const WorkspaceButton: React.FC<{}> = (props) => {
   const config = useVal(getStudio().ephemeralAtom.pointer.workspaceButton)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -109,17 +129,7 @@ const WorkspaceButton: React.FC<{}> = (props) => {
     }
   }, [menuOpen])
 
-  // 未传配置:保持默认占位外观,不可点击
-  if (config === undefined) {
-    return (
-      <Container $clickable={false}>
-        <Team>Team Freight</Team>
-        <Separator>{`/`}</Separator>
-        <WorkspaceName>Solar Play</WorkspaceName>
-        <DropdownChevron />
-      </Container>
-    )
-  }
+  if (config === undefined) return <ProjectName />
 
   const {team, name, icon, menu} = config
   const clickable = menu !== undefined && menu.length > 0
@@ -127,6 +137,7 @@ const WorkspaceButton: React.FC<{}> = (props) => {
   return (
     <Container
       $clickable={clickable}
+      data-menu={clickable ? '' : undefined}
       ref={rootRef}
       onClick={
         clickable
@@ -144,7 +155,7 @@ const WorkspaceButton: React.FC<{}> = (props) => {
       {team !== undefined && <Team>{team}</Team>}
       {team !== undefined && name !== undefined && <Separator>{`/`}</Separator>}
       {name !== undefined && <WorkspaceName>{name}</WorkspaceName>}
-      <DropdownChevron />
+      {clickable && <DropdownChevron />}
       {menuOpen &&
         clickable &&
         menu !== undefined && ( // eslint-disable-line @typescript-eslint/no-unnecessary-condition

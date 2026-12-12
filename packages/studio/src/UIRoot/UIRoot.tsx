@@ -37,6 +37,11 @@ const Container = styled(PointerEventsHandler)`
   position: fixed;
   inset: 0;
 
+  &.hide-side-panels
+    :is(.cs-studio-outline, .cs-studio-inspector, .cs-studio-outline-controls) {
+    display: none !important;
+  }
+
   &.invisible {
     pointer-events: none !important;
     opacity: 0;
@@ -66,7 +71,7 @@ export default function UIRoot(props: {
   })
   const logger = uiRootLogger.getLogger().named('Theatre.js UIRoot')
 
-  useKeyboardShortcuts()
+  const sidePanelsHidden = useKeyboardShortcuts()
 
   const visiblityState = useVal(studio.atomP.ahistoric.visibilityState)
   useEffect(() => {
@@ -107,9 +112,12 @@ export default function UIRoot(props: {
               <>
                 <MakeRootHostContainStatic />
                 <Container
-                  className={
-                    visiblityState === 'everythingIsHidden' ? 'invisible' : ''
-                  }
+                  className={[
+                    visiblityState === 'everythingIsHidden' && 'invisible',
+                    sidePanelsHidden && 'hide-side-panels',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                   // @ts-ignore
                   ref={setRootRefs}
                 >
@@ -132,7 +140,14 @@ export default function UIRoot(props: {
         </PortalContext.Provider>
       </ProvideLogger>
     )
-  }, [studio, portalLayerRef, portalLayer, rootElement, outlineCollapsed])
+  }, [
+    studio,
+    portalLayerRef,
+    portalLayer,
+    rootElement,
+    outlineCollapsed,
+    sidePanelsHidden,
+  ])
 
   return inside
 }

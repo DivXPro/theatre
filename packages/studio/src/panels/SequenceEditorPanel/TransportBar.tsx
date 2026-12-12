@@ -76,6 +76,18 @@ const TransportButton = styled.button`
   }
 `
 
+const PlayButton = styled(TransportButton)`
+  width: 26px;
+  height: 24px;
+  color: var(--theatre-accent);
+  background: var(--theatre-ui-selected, var(--theatre-selected-bg));
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+`
+
 const TimeReadout = styled.span`
   justify-self: end;
   font-variant-numeric: tabular-nums;
@@ -234,13 +246,13 @@ const TransportBar: React.FC<{
         >
           <DoubleChevronLeft />
         </TransportButton>
-        <TransportButton
+        <PlayButton
           onClick={togglePlay}
           disabled={!hasSeq}
           title={t(playing ? 'workspace.pause' : 'workspace.play')}
         >
           {playing ? <Pause /> : <Play />}
-        </TransportButton>
+        </PlayButton>
         <TransportButton
           onClick={goToEnd}
           disabled={!hasSeq}

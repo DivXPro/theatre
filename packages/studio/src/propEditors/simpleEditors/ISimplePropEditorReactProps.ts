@@ -10,6 +10,7 @@ export type ISimplePropEditorReactProps<
   editingTools: IEditingTools<TPropTypeConfig['valueType']>
   value: TPropTypeConfig['valueType']
   autoFocus?: boolean
+  ariaLabel?: string
   readOnly?: boolean
   /**
    * 正在编辑的对象(自定义编辑器用:按对象定位外部数据,如模型骨架族)。

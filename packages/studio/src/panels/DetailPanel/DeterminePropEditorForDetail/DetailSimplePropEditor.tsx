@@ -10,6 +10,7 @@ import {getPointerParts} from '@dreamerbird/dataverse'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {ISimplePropEditorReactProps} from '@dreamerbird/studio/propEditors/simpleEditors/ISimplePropEditorReactProps'
 import {whatPropIsHighlighted} from '@dreamerbird/studio/panels/SequenceEditorPanel/whatPropIsHighlighted'
+import {usePropLabel} from '@dreamerbird/studio/i18n'
 
 export type IDetailSimplePropEditorProps<
   TPropTypeConfig extends IBasePropType<string, any>,
@@ -18,6 +19,7 @@ export type IDetailSimplePropEditorProps<
   pointerToProp: Pointer<TPropTypeConfig['valueType']>
   obj: SheetObject
   visualIndentation: number
+  vectorLabel?: string
   SimpleEditorComponent: React.FC<ISimplePropEditorReactProps<TPropTypeConfig>>
 }
 
@@ -31,12 +33,19 @@ function DetailSimplePropEditor<
   propConfig,
   pointerToProp,
   obj,
+  vectorLabel,
   SimpleEditorComponent: EditorComponent,
 }: IDetailSimplePropEditorProps<TPropTypeConfig>) {
+  const path = getPointerParts(pointerToProp).path
+  const key = String(path[path.length - 1])
+  const label =
+    usePropLabel(propConfig.label) ?? (vectorLabel ? key.toUpperCase() : key)
+  const inputLabel = vectorLabel ? `${vectorLabel} ${label}` : label
   const editingTools = useEditingToolsForSimplePropInDetailsPanel(
     pointerToProp,
     obj,
     propConfig,
+    inputLabel,
   )
 
   const isPropHighlightedD = useMemo(
@@ -51,10 +60,11 @@ function DetailSimplePropEditor<
   return (
     <SingleRowPropEditor
       {...{
-        editingTools: editingTools,
+        editingTools,
         propConfig,
-        pointerToProp,
         obj,
+        label,
+        inputLabel,
         isPropHighlightedD,
       }}
     >
@@ -64,6 +74,7 @@ function DetailSimplePropEditor<
         value={editingTools.value}
         obj={obj}
         readOnly={editingTools.readOnly ?? false}
+        ariaLabel={inputLabel}
       />
     </SingleRowPropEditor>
   )

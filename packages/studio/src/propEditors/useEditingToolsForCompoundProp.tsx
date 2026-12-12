@@ -20,6 +20,7 @@ import {emptyObject} from '@dreamerbird/utils'
 import {createStudioSheetItemKey} from '@dreamerbird/studio/utils/createStudioSheetItemKey'
 import type {ContextMenuItem} from '@dreamerbird/studio/uiComponents/chordial/chordialInternals'
 import {__private} from '@dreamerbird/core'
+import {useI18n} from '@dreamerbird/studio/i18n'
 const {iteratePropType, compoundHasSimpleDescendants, isPropConfigComposite} =
   __private.propTypeUtils
 
@@ -50,6 +51,7 @@ export function useEditingToolsForCompoundProp(
   obj: SheetObject,
   propConfig: PropTypeConfig_Compound<{}>,
 ): Stuff {
+  const {t, language} = useI18n()
   const pathToProp = getPointerParts(pointerToProp).path
 
   return usePrism((): Stuff => {
@@ -135,7 +137,7 @@ export function useEditingToolsForCompoundProp(
     if (hasStatics || hasOneOrMoreSequencedTracks) {
       contextMenuItems.push({
         type: 'normal',
-        label: 'Reset all to default',
+        label: t('property.resetAll'),
         callback: () => {
           getStudio()!.transaction(({unset}) => {
             unset(pointerToProp)
@@ -147,7 +149,7 @@ export function useEditingToolsForCompoundProp(
     if (hasOneOrMoreSequencedTracks) {
       contextMenuItems.push({
         type: 'normal',
-        label: 'Make all static',
+        label: t('property.makeAllStatic'),
         callback: () => {
           getStudio()!.transaction(({stateEditors}) => {
             for (const {path: subPath, conf} of iteratePropType(
@@ -179,7 +181,7 @@ export function useEditingToolsForCompoundProp(
     ) {
       contextMenuItems.push({
         type: 'normal',
-        label: 'Sequence all',
+        label: t('property.addAllTracks'),
         callback: () => {
           getStudio()!.transaction(({stateEditors}) => {
             for (const {path, conf} of iteratePropType(
@@ -235,7 +237,7 @@ export function useEditingToolsForCompoundProp(
         ),
       }
     }
-  }, [])
+  }, [pointerToProp, obj, propConfig, t, language])
 }
 
 function ControlIndicators({

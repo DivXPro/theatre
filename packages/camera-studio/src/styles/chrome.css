@@ -17,8 +17,8 @@
   @apply flex flex-none items-center;
   padding: var(--theatre-camera-tool-tray-padding);
   border: 1px solid var(--cs-theme-border, #303334);
-  border-radius: var(--cs-theme-radius, 9px);
-  background: var(--cs-theme-surface, #151617);
+  border-radius: var(--cs-theme-radius, 10px);
+  background: var(--cs-theme-surface, #181a1d);
   box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
 }
 .cs-toolbar-group {
@@ -36,26 +36,26 @@
   width: var(--theatre-camera-tool-size);
   height: var(--theatre-camera-tool-size);
   border: 1px solid transparent;
-  border-radius: var(--cs-theme-radius, 6px);
+  border-radius: var(--cs-theme-radius, 5px);
   color: var(--cs-theme-secondary-text, #c1c5c7);
 }
 .cs-toolbar-button:hover:not(:disabled) {
   background: var(--cs-theme-hover-background, #25292a);
 }
 .cs-toolbar-button.selected {
-  color: var(--cs-theme-accent, #b7e0d0);
+  color: var(--cs-theme-accent, #a8dcc8);
   border-color: var(--cs-theme-selected-border, #3b5148);
   background: var(--cs-theme-selected-background, #202c27);
 }
 .cs-toolbar-button:focus-visible {
-  outline: 1px solid var(--cs-theme-accent, #b7e0d0);
+  outline: 1px solid var(--cs-theme-accent, #a8dcc8);
 }
 .cs-toolbar-button:disabled {
   @apply cursor-default;
   opacity: 0.45;
 }
 .cs-toolbar-button:disabled:hover {
-  background: var(--cs-theme-surface, #151617);
+  background: var(--cs-theme-surface, #181a1d);
 }
 .cs-toolbar-button.danger {
   color: var(--theatre-ui-danger, #ff7a7a);
@@ -71,7 +71,7 @@
   backdrop-filter: blur(8px) saturate(300%) contrast(65%) brightness(55%);
   background-color: var(--cs-theme-raised-surface, rgb(45 46 66 / 50%));
   border: 0.5px solid var(--cs-theme-border, rgb(86 100 110 / 46%));
-  color: var(--cs-theme-text, #e5e6e7);
+  color: var(--cs-theme-text, #e6e8eb);
   font-family: var(--cs-theme-font-family, inherit);
   font-size: var(--cs-theme-font-size, 11px);
   font-weight: 400;
@@ -123,7 +123,7 @@
 .cs-shot-view-status {
   @apply absolute z-10 left-1/2 pointer-events-none;
   transform: translateX(-50%);
-  border-radius: var(--cs-theme-radius, 6px);
+  border-radius: var(--cs-theme-radius, 5px);
   font-size: var(--cs-theme-font-size, 12px);
 }
 .cs-placement-status {

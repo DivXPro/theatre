@@ -24,16 +24,5 @@ test('degrades to in-memory editing when IndexedDB is unavailable', async ({
   // the scene mounted (its boxes render) — no white screen
   await expect(page.locator('text=Top Left').first()).toBeVisible()
 
-  // select the project so the detail panel (which hosts the banner) shows.
-  // Click the outline header (`[data-header]`) rather than the label text:
-  // the label's innermost text span has a 0-height box (the studio centers it
-  // via `line-height: 0` + flex), so text-based locators resolve to a span
-  // Playwright can't click.
-  await page
-    .locator('[data-header]', {hasText: 'Sample project'})
-    .first()
-    .click()
-
-  // the persistence banner appears
   await expect(page.locator('[data-testid="persistence-banner"]')).toBeVisible()
 })

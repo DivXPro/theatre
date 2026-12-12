@@ -17,18 +17,24 @@ test.describe('setting-static-props', () => {
       exact: true,
     })
     const propertyName = detailPanel.getByText('position', {exact: true})
-    const sequenceAll = detailPanel.getByTitle('Sequence this prop')
     const leafKeyframes = detailPanel.locator('[data-keyframe-state]')
     await expect(detailPanel.getByText('Props', {exact: true})).toHaveCount(0)
-    await expect(sequenceAll).toHaveCount(0)
     await expect(leafKeyframes).toHaveCount(0)
     await expect(expandPosition).toHaveAttribute('aria-expanded', 'false')
     await expect(detailPanel.getByRole('textbox')).toHaveCount(2)
+    await expect(
+      detailPanel.getByRole('textbox', {name: 'position X', exact: true}),
+    ).toHaveCSS('font-variant-numeric', 'tabular-nums')
+    await expect(
+      detailPanel.getByRole('textbox', {name: 'position Y', exact: true}),
+    ).toBeVisible()
     const staticPosition = await propertyName.boundingBox()
     expect(staticPosition).not.toBeNull()
 
     await propertyName.click({button: 'right'})
-    await page.getByRole('menuitem', {name: 'Sequence all'}).click()
+    const menu = page.getByRole('menu')
+    await expect(menu.getByText('position', {exact: true})).toBeVisible()
+    await menu.getByRole('menuitem', {name: 'Add animation tracks'}).click()
     await expect(page.getByTitle('x', {exact: true})).toBeVisible()
     await expect(expandPosition.locator('..').locator('svg')).toHaveCount(1)
     await expect(leafKeyframes).toHaveCount(0)
@@ -38,9 +44,49 @@ test.describe('setting-static-props', () => {
 
     await expandPosition.click()
     await expect(expandPosition).toHaveAttribute('aria-expanded', 'true')
-    await expect(detailPanel.getByText('x', {exact: true})).toBeVisible()
+    await expect(detailPanel.getByText('X', {exact: true})).toBeVisible()
     await expect(detailPanel.getByRole('textbox')).toHaveCount(2)
-    await expect(leafKeyframes).toHaveCount(0)
+    await expect(leafKeyframes).toHaveCount(2)
+  })
+
+  test('adds a property track and toggles its keyframe with the keyboard', async ({
+    page,
+  }) => {
+    await page.goto('./tests/setting-static-props/?selectObject')
+
+    const detailPanel = page.getByTestId('DetailPanel-Object')
+    await detailPanel
+      .getByRole('button', {name: 'position', exact: true})
+      .click()
+    await detailPanel.getByText('X', {exact: true}).click({button: 'right'})
+    const menu = page.getByRole('menu')
+    await expect(menu.getByText('position X', {exact: true})).toBeVisible()
+    await expect(
+      menu.getByRole('menuitem', {name: 'Add to timeline'}),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    const addTrack = detailPanel.getByRole('button', {
+      name: 'position X · Add to timeline',
+    })
+    await expect(addTrack).toHaveAttribute('data-keyframe-state', 'unsequenced')
+    await addTrack.focus()
+    await page.keyboard.press('Enter')
+
+    const addKeyframe = detailPanel.getByRole('button', {
+      name: 'position X · Add keyframe',
+    })
+    await expect(addKeyframe).toHaveAttribute('data-keyframe-state', 'off')
+    await expect(addKeyframe).toBeFocused()
+    await page.keyboard.press('Space')
+
+    const removeKeyframe = detailPanel.getByRole('button', {
+      name: 'position X · Remove keyframe',
+    })
+    await expect(removeKeyframe).toHaveAttribute('data-keyframe-state', 'on')
+    await expect(removeKeyframe).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(addKeyframe).toHaveAttribute('data-keyframe-state', 'off')
   })
 
   // temporarily skipping this test until undo/redo is implemented in Saaz

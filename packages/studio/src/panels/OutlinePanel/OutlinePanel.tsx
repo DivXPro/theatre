@@ -8,6 +8,7 @@ import useHotspot from '@dreamerbird/studio/uiComponents/useHotspot'
 import {Atom, prism, val} from '@dreamerbird/dataverse'
 import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
 import {useT} from '@dreamerbird/studio/i18n'
+import {PersistenceStatusBanner} from '@dreamerbird/studio/uiComponents/PersistenceStatusBanner'
 import {timelineSheet} from '@dreamerbird/studio/selectors'
 import {collapsedTimelineHeight} from '@dreamerbird/studio/panels/SequenceEditorPanel/TransportBar'
 
@@ -117,13 +118,16 @@ function OutlineTree({label}: {label: string}) {
         content: viewport.scrollWidth,
         left: viewport.scrollLeft,
       })
-    const observer = new ResizeObserver(update)
-    observer.observe(viewport)
-    observer.observe(contents)
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(viewport)
+    observer?.observe(contents)
+    if (!observer) window.addEventListener('resize', update)
     viewport.addEventListener('scroll', update)
     update()
     return () => {
-      observer.disconnect()
+      observer?.disconnect()
+      if (!observer) window.removeEventListener('resize', update)
       viewport.removeEventListener('scroll', update)
     }
   }, [])
@@ -268,6 +272,7 @@ const OutlinePanel: React.FC<{
         hidden={collapsed}
       >
         <Header>{t('workspace.objects')}</Header>
+        <PersistenceStatusBanner />
         <OutlineTree label={t('workspace.objects')} />
       </Content>
     </Container>

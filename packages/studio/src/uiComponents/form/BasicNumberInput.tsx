@@ -51,6 +51,7 @@ const Input = styled.input`
   color: var(--theatre-ui-text, rgba(255, 255, 255, 0.9));
   padding: 1px 6px;
   font: inherit;
+  font-variant-numeric: tabular-nums;
   outline: none;
   cursor: ew-resize;
   text-align: left;
@@ -116,6 +117,8 @@ const BasicNumberInput: React.FC<{
   range?: [min: number, max: number]
   isValid?: (v: number) => boolean
   inputRef?: MutableRefObject<HTMLInputElement | null>
+  inputMode?: 'decimal' | 'numeric'
+  'aria-label'?: string
   dragSnapSteps?: readonly [normal: number, precise: number]
   /**
    * Called when the user hits Enter. One of the *SetValue() callbacks will be called
@@ -368,6 +371,8 @@ const BasicNumberInput: React.FC<{
     <Input
       key="input"
       type="text"
+      inputMode={propsA.inputMode}
+      aria-label={propsA['aria-label']}
       onChange={callbacks.inputChange}
       value={value}
       onBlur={callbacks.onBlur}

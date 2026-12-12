@@ -86,6 +86,7 @@ test('two browsers sync via self-hosted sync-server', async ({browser}) => {
         PORT: String(port),
         HOST: 'localhost',
         AUTH_DISABLED: 'true',
+        SYNC_SERVER_STATE_DIR: test.info().outputPath('sync-state'),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       // Make the spawned pnpm/tsx/node a process-group leader so SIGTERM
@@ -135,7 +136,7 @@ test('connection badge shows on server loss and clears on reconnect', async ({
 
   const startServer = () => {
     const s = spawn(
-      'yarn',
+      'pnpm',
       [
         'exec',
         'tsx',
@@ -150,6 +151,7 @@ test('connection badge shows on server loss and clears on reconnect', async ({
           PORT: String(port),
           HOST: 'localhost',
           AUTH_DISABLED: 'true',
+          SYNC_SERVER_STATE_DIR: test.info().outputPath('sync-state'),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
